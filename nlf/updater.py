@@ -175,23 +175,25 @@ set "APP={app}"
 set "NEW={new}"
 set "LOG=%APP%\update.log"
 echo [%date% %time%] Update to v{ver}: waiting for the app to close - PID {pid} > "%LOG%"
+if exist "%APP%\_internal.old" rmdir /s /q "%APP%\_internal.old"
+rem Wait by trying to move _internal: Windows refuses while the old app still has
+rem files open there. tasklist piped to find hangs forever in a detached script.
 set /a n=0
 :wait
-tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul
-if errorlevel 1 goto closed
+if not exist "%APP%\_internal" goto closed
+move "%APP%\_internal" "%APP%\_internal.old" >nul 2>&1
+if not errorlevel 1 goto closed
 set /a n+=1
-if %n% geq 60 goto force
-rem ping instead of timeout: timeout needs a console and this script runs detached
+if %n% equ 45 echo [%time%] Still running after 45 s - closing it>> "%LOG%"
+if %n% equ 45 taskkill /F /PID {pid} >nul 2>&1
+if %n% geq 75 goto stuck
 ping -n 2 127.0.0.1 >nul
 goto wait
-:force
-echo [%time%] Still running after 60 s - closing it>> "%LOG%"
-taskkill /F /PID {pid} >nul 2>&1
-ping -n 3 127.0.0.1 >nul
+:stuck
+echo RESULT rollback - the old version could not be closed>> "%LOG%"
+goto done
 :closed
 echo [%time%] App closed, swapping files>> "%LOG%"
-if exist "%APP%\_internal.old" rmdir /s /q "%APP%\_internal.old"
-if exist "%APP%\_internal" move "%APP%\_internal" "%APP%\_internal.old" >nul 2>> "%LOG%"
 if exist "%APP%\{exe}" move /y "%APP%\{exe}" "%APP%\{exe}.old" >nul 2>> "%LOG%"
 robocopy "%NEW%" "%APP%" /E /MOVE /R:10 /W:1 /XD engine /XF settings.json /NFL /NDL /NJH /NP /LOG+:"%LOG%"
 set "RC=%errorlevel%"

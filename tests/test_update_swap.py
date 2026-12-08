@@ -35,14 +35,27 @@ with tempfile.TemporaryDirectory() as tmp:
     (new / "engine" / "README.txt").write_text("from zip")
     (new / "settings.json").write_text("{}")
 
-    old = subprocess.Popen(["ping", "-n", "4", "127.0.0.1"], stdout=subprocess.DEVNULL)
+    # The "old app" keeps a file open inside _internal for 3 s, like the real app does.
+    hold = app / "_internal" / "old.txt"
+    old = subprocess.Popen([sys.executable, "-c",
+                            f"import time; f = open(r'{hold}'); time.sleep(3)"])
     script = Path(tmp) / "swap.cmd"
     script.write_text(updater._SCRIPT.format(app=str(app), new=str(new), pid=old.pid,
                                              exe=updater.EXE, ver="9.9.9"), encoding="mbcs")
     t0 = time.time()
-    subprocess.run(["cmd.exe", "/c", str(script)], timeout=120, env=updater.clean_env())
-    assert time.time() - t0 > 1.5, "script didn't wait for the old process"
+    # Same launch as the app: detached, no console, no window.
+    subprocess.Popen(["cmd.exe", "/c", str(script)], creationflags=0x00000008 | 0x00000200 | 0x08000000,
+                     close_fds=True, cwd=tmp, env=updater.clean_env())
+    log_path = app / "update.log"
+    while time.time() - t0 < 120:
+        time.sleep(0.5)
+        if log_path.is_file() and "Started" in log_path.read_text(encoding="mbcs", errors="replace"):
+            break
+    else:
+        raise AssertionError("swap script never finished:\n" + (log_path.read_text(errors="replace") if log_path.is_file() else "no log"))
+    assert time.time() - t0 > 2.5, "script didn't wait for the old process"
     old.wait()
+    time.sleep(1)
 
     log = (app / "update.log").read_text(encoding="mbcs", errors="replace")
     print(log)
