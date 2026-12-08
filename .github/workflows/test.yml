@@ -1,0 +1,20 @@
+name: test
+on:
+  push:
+    branches-ignore: [main]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python tests/test_core.py
+      - run: python tests/test_relight.py
+      - run: python tests/test_dependencies.py
+      - run: python tests/test_layout.py
+      - run: python tests/test_update_swap.py

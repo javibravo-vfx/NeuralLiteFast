@@ -579,12 +579,14 @@ class MainWindow(QMainWindow):
             z = updater.download(o, lambda got, tot: progress(got / max(1, tot),
                                                               f"Downloading update  {got >> 20} / {tot >> 20} MB"),
                                  cancel)
-            updater.stage_and_restart(z)
+            updater.stage_and_restart(z, o.version)
             return True
 
         def done(_):
+            # Exit hard: the swap script waits for this PID, and a lingering thread
+            # must never keep the old process (and its files) alive.
             self._save_settings()
-            QApplication.quit()
+            os._exit(0)
 
         self._start(Worker(fn), done)
 
@@ -918,6 +920,16 @@ class MainWindow(QMainWindow):
         self._start(Worker(fn), done)
 
 
+def _log_crash(kind, value, tb):
+    """Windowed builds have no console: keep a crash.log next to the exe."""
+    text = "".join(traceback.format_exception(kind, value, tb))
+    try:
+        (app_dir() / "crash.log").write_text(f"{APP_NAME} v{__version__}\n{text}", encoding="utf-8")
+    except OSError:
+        pass
+    sys.__excepthook__(kind, value, tb)
+
+
 def main():
     if sys.platform == "win32":
         try:
@@ -925,8 +937,11 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("monstervfx.neurallitefast")
         except Exception:  # noqa: BLE001
             pass
+    upd = None
     if updater.is_frozen():
+        sys.excepthook = _log_crash
         updater.cleanup()
+        upd = updater.last_result()
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(theme.app_icon())
@@ -934,6 +949,11 @@ def main():
     app.setStyleSheet(theme.stylesheet(font))
     w = MainWindow()
     w.show()
+    if upd and upd[0] != "ok":
+        QTimer.singleShot(500, lambda: QMessageBox.warning(
+            w, APP_NAME, "The last update could not be installed"
+            + (" and the previous version was restored." if upd[0] == "rollback" else ".")
+            + "\n\nDetails are in update.last.log in the app folder:\n\n" + upd[1][-1500:]))
     if len(sys.argv) > 1:
         w.set_files(exr_io.collect_exrs(sys.argv[1:]))
     sys.exit(app.exec())

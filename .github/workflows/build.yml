@@ -25,6 +25,7 @@ jobs:
       - run: python tests/test_relight.py
       - run: python tests/test_dependencies.py
       - run: python tests/test_layout.py
+      - run: python tests/test_update_swap.py
       - run: pyinstaller --noconfirm --clean --windowed --name NeuralLiteFast --icon assets/NeuralLiteFast.ico --add-data "assets;assets" app.py
       - shell: pwsh
         run: |

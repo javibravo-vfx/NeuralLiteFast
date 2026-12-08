@@ -173,38 +173,57 @@ _SCRIPT = r"""@echo off
 setlocal
 set "APP={app}"
 set "NEW={new}"
+set "LOG=%APP%\update.log"
+echo [%date% %time%] Update to v{ver}: waiting for the app to close - PID {pid} > "%LOG%"
+set /a n=0
 :wait
-rem ping instead of timeout: timeout needs a console and this script runs detached
 tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul
-if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto wait)
+if errorlevel 1 goto closed
+set /a n+=1
+if %n% geq 60 goto force
+rem ping instead of timeout: timeout needs a console and this script runs detached
+ping -n 2 127.0.0.1 >nul
+goto wait
+:force
+echo [%time%] Still running after 60 s - closing it>> "%LOG%"
+taskkill /F /PID {pid} >nul 2>&1
+ping -n 3 127.0.0.1 >nul
+:closed
+echo [%time%] App closed, swapping files>> "%LOG%"
 if exist "%APP%\_internal.old" rmdir /s /q "%APP%\_internal.old"
-if exist "%APP%\_internal" move "%APP%\_internal" "%APP%\_internal.old" >nul
-if exist "%APP%\{exe}" move /y "%APP%\{exe}" "%APP%\{exe}.old" >nul
-robocopy "%NEW%" "%APP%" /E /MOVE /R:5 /W:1 /XD engine /XF settings.json /NFL /NDL /NJH /NJS /NP >nul
-if errorlevel 8 goto rollback
+if exist "%APP%\_internal" move "%APP%\_internal" "%APP%\_internal.old" >nul 2>> "%LOG%"
+if exist "%APP%\{exe}" move /y "%APP%\{exe}" "%APP%\{exe}.old" >nul 2>> "%LOG%"
+robocopy "%NEW%" "%APP%" /E /MOVE /R:10 /W:1 /XD engine /XF settings.json /NFL /NDL /NJH /NP /LOG+:"%LOG%"
+set "RC=%errorlevel%"
+echo [%time%] robocopy exit code %RC% >> "%LOG%"
+if %RC% geq 8 goto rollback
 if not exist "%APP%\{exe}" goto rollback
+if not exist "%APP%\_internal" goto rollback
 rmdir /s /q "%APP%\_internal.old" 2>nul
 del /q "%APP%\{exe}.old" 2>nul
+echo RESULT ok>> "%LOG%"
 goto done
 :rollback
-if exist "%APP%\_internal" rmdir /s /q "%APP%\_internal"
+echo RESULT rollback>> "%LOG%"
+if exist "%APP%\_internal.old" if exist "%APP%\_internal" rmdir /s /q "%APP%\_internal"
 if exist "%APP%\_internal.old" move "%APP%\_internal.old" "%APP%\_internal" >nul
 if exist "%APP%\{exe}.old" move /y "%APP%\{exe}.old" "%APP%\{exe}" >nul
 :done
 rmdir /s /q "%APP%\_update" 2>nul
-start "" "%APP%\{exe}"
+start "" /D "%APP%" "%APP%\{exe}"
+echo [%time%] Started {exe}>> "%LOG%"
 (goto) 2>nul & del "%~f0"
 """
 
 
-def stage_and_restart(zip_path: Path) -> None:
+def stage_and_restart(zip_path: Path, version: str = "") -> None:
     """Extract, then launch the swap script. The caller must quit the app right after."""
     if not is_frozen() or sys.platform != "win32":
         raise UpdateError("Updates can only be installed from the packaged Windows app")
     app = app_dir()
     new = _extract(zip_path, zip_path.parent)
     script = Path(tempfile.gettempdir()) / f"nlf_update_{os.getpid()}.cmd"
-    script.write_text(_SCRIPT.format(app=str(app), new=str(new), pid=os.getpid(), exe=EXE),
+    script.write_text(_SCRIPT.format(app=str(app), new=str(new), pid=os.getpid(), exe=EXE, ver=version),
                       encoding="mbcs" if sys.platform == "win32" else "utf-8")
     flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED | NEW_GROUP | NO_WINDOW
     subprocess.Popen(["cmd.exe", "/c", str(script)], creationflags=flags, close_fds=True,
@@ -222,6 +241,21 @@ def clean_env() -> dict:
            if not (k.upper().startswith("_PYI_") or k.upper().startswith("_MEIPASS"))}
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
     return env
+
+
+def last_result() -> tuple[str, str] | None:
+    """('ok' | 'rollback' | 'unfinished', log text) of the last in-app update, once.
+    The log is kept as update.last.log for reference."""
+    log = app_dir() / "update.log"
+    if not log.is_file():
+        return None
+    try:
+        text = log.read_text(encoding="mbcs" if sys.platform == "win32" else "utf-8", errors="replace")
+        log.replace(app_dir() / "update.last.log")
+    except OSError:
+        return None
+    result = "ok" if "RESULT ok" in text else "rollback" if "RESULT rollback" in text else "unfinished"
+    return result, text
 
 
 def cleanup() -> None:
