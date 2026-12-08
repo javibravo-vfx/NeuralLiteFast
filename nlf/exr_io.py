@@ -1,4 +1,4 @@
-"""Lectura/escritura de EXR multicapa y detección de capas."""
+"""Multi-layer EXR read/write and layer detection."""
 from __future__ import annotations
 
 import re
@@ -98,7 +98,7 @@ def layer_rgba(img: ExrImage, layer: str) -> dict[str, str]:
                 out[key] = short[c]
                 break
     if not all(k in out for k in "RGB"):
-        raise ValueError(f"La capa '{layer or 'rgba'}' no tiene canales R/G/B")
+        raise ValueError(f"Layer '{layer or 'rgba'}' has no R/G/B channels")
     return out
 
 
@@ -116,7 +116,7 @@ def rgb_layers(img: ExrImage) -> list[str]:
 def guess_beauty(img: ExrImage) -> str:
     cands = rgb_layers(img)
     if not cands:
-        raise ValueError("El EXR no tiene ninguna capa RGB")
+        raise ValueError("The EXR has no RGB layer")
     prefer = ["", "rgba", "RGBA", "beauty", "Beauty", "rgb", "C", "combined", "Combined",
               "ViewLayer.Combined", "FinalImage"]
     for p in prefer:

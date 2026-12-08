@@ -1,11 +1,11 @@
-"""Transformada de vista reversible: escena lineal  <->  display sRGB [0,1].
+"""Reversible view transform: scene-linear  <->  display sRGB [0,1].
 
-DLSS 5 espera una imagen display-referred (como el frame final de un juego).
-Para volver a EXR lineal sin perder rango usamos:
-  espacio de entrada -> lineal Rec.709 -> exposición -> hombro suave reversible
-  (o clip) -> OETF sRGB.
-El hombro deja los medios tonos intactos por debajo de la rodilla y comprime
-las altas luces de forma exactamente invertible.
+DLSS 5 expects a display-referred image (like a game's final frame).
+To get back to linear EXR without losing range we use:
+  input space -> linear Rec.709 -> exposure -> reversible soft shoulder
+  (or clip) -> sRGB OETF.
+The shoulder leaves midtones untouched below the knee and compresses
+highlights in an exactly invertible way.
 """
 from __future__ import annotations
 
@@ -26,12 +26,12 @@ AP0_TO_709 = np.array([
 ], dtype=np.float64)
 
 INPUT_SPACES = {
-    "Lineal Rec.709 / sRGB": np.eye(3),
+    "Linear Rec.709 / sRGB": np.eye(3),
     "ACEScg (AP1)": AP1_TO_709,
     "ACES2065-1 (AP0)": AP0_TO_709,
 }
 
-TONE_MODES = ["Hombro suave (reversible)", "Clip"]
+TONE_MODES = ["Soft shoulder (reversible)", "Clip"]
 
 
 def srgb_oetf(x: np.ndarray) -> np.ndarray:

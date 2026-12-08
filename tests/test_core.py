@@ -28,7 +28,7 @@ def make_seq(d: Path, n=3, h=64, w=96):
 
 
 def test_roundtrip_soft():
-    vt = ViewTransform("Lineal Rec.709 / sRGB", 0.5, TONE_MODES[0], 0.75)
+    vt = ViewTransform("Linear Rec.709 / sRGB", 0.5, TONE_MODES[0], 0.75)
     x = (np.random.default_rng(1).random((32, 32, 3)) * 8).astype(np.float32)
     y = vt.decode(vt.encode(x))
     err = np.abs(y - x) / (1 + x)
@@ -46,7 +46,7 @@ def test_batch(tmp: Path):
     assert exr_io.layer_rgba(img, "") == {"R": "R", "G": "G", "B": "B", "A": "A"}
 
     eng = Video2DlssnrEngine(ROOT / "tests" / "fake_engine.py")
-    vt = ViewTransform("Lineal Rec.709 / sRGB", 0.0, TONE_MODES[0], 0.75)
+    vt = ViewTransform("Linear Rec.709 / sRGB", 0.0, TONE_MODES[0], 0.75)
     logs = []
     out_dir = tmp / "out"
     # mix 0 must reproduce the original exactly (within half precision)

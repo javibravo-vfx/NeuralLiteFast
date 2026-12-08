@@ -1,5 +1,5 @@
-"""Motor simulado con la misma CLI que video2dlssnr (solo para tests).
-Aplica un contraste en S para simular un cambio visible."""
+"""Fake engine with the same CLI as video2dlssnr (tests only).
+Applies an S-curve to simulate a visible change."""
 import argparse
 import sys
 from pathlib import Path

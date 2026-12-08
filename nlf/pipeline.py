@@ -1,4 +1,4 @@
-"""EXR -> PNG16 display -> (motor) -> PNG16 -> EXR lineal."""
+"""EXR -> PNG16 display -> (engine) -> PNG16 -> linear EXR."""
 from __future__ import annotations
 
 import shutil
@@ -15,30 +15,30 @@ from . import exr_io
 from .color import ViewTransform, quantize16, dequantize16
 from .engine import NRParams, Video2DlssnrEngine
 
-APPLY_MODES = ["Delta (preserva altas luces)", "Reemplazar"]
+APPLY_MODES = ["Delta (preserves highlights)", "Replace"]
 
 
 @dataclass
 class OutputSettings:
     apply_mode: str = APPLY_MODES[0]
-    mix: float = 1.0                 # 0 = original, 1 = DLSS 5 completo
+    mix: float = 1.0                 # 0 = original, 1 = full DLSS 5
     keep_other_layers: bool = True
     add_orig_layer: bool = False
     half: bool = True
     compression: str = "ZIP"
-    suffix: str = ""                 # agregado al nombre de archivo
+    suffix: str = ""                 # appended to the file name
 
 
 def write_png16(path: Path, disp: np.ndarray) -> None:
     q = quantize16(disp)
     if not cv2.imwrite(str(path), cv2.cvtColor(q, cv2.COLOR_RGB2BGR)):
-        raise IOError(f"No se pudo escribir {path}")
+        raise IOError(f"Could not write {path}")
 
 
 def read_png16(path: Path) -> np.ndarray:
     a = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
     if a is None:
-        raise IOError(f"No se pudo leer {path}")
+        raise IOError(f"Could not read {path}")
     if a.ndim == 2:
         a = np.stack([a] * 3, -1)
     a = a[..., :3]
@@ -101,22 +101,22 @@ def run_batch(files: list[Path], layer: str | None, vt: ViewTransform, nr: NRPar
               log: LogFn, progress: ProgFn, cancel: threading.Event,
               per_frame: bool = False) -> list[Path]:
     if out_dir.resolve() in {f.parent.resolve() for f in files} and not out.suffix:
-        raise ValueError("La carpeta de salida es la misma que la de entrada: "
-                         "elegí otra carpeta o poné un sufijo para no pisar los originales.")
+        raise ValueError("Output folder is the same as the input folder: "
+                         "pick another folder or set a suffix so the originals aren't overwritten.")
     work = Path(tempfile.mkdtemp(prefix="nlf_"))
     try:
         in_dir = work / "in"
         in_dir.mkdir()
         stems = [f"{i:06d}" for i in range(len(files))]
-        log(f"Preparando {len(files)} frame(s)…")
+        log(f"Preparing {len(files)} frame(s)…")
         for i, (f, s) in enumerate(zip(files, stems)):
             if cancel.is_set():
-                raise RuntimeError("Cancelado")
+                raise RuntimeError("Cancelled")
             fr = load_frame(f, layer, vt)
             write_png16(in_dir / f"{s}.png", fr.disp)
-            progress(0.25 * (i + 1) / len(files), f"Preparando {i + 1}/{len(files)}")
+            progress(0.25 * (i + 1) / len(files), f"Preparing {i + 1}/{len(files)}")
 
-        log("Corriendo DLSS 5…")
+        log("Running DLSS 5…")
         outs = engine.process(in_dir, stems, work, nr, log, cancel,
                               progress=lambda x: progress(0.25 + 0.5 * x, "DLSS 5"),
                               per_frame=per_frame)
@@ -125,7 +125,7 @@ def run_batch(files: list[Path], layer: str | None, vt: ViewTransform, nr: NRPar
         out_dir.mkdir(parents=True, exist_ok=True)
         for i, (f, s) in enumerate(zip(files, stems)):
             if cancel.is_set():
-                raise RuntimeError("Cancelado")
+                raise RuntimeError("Cancelled")
             fr = load_frame(f, layer, vt)
             final = compose(fr, read_png16(outs[s]), vt, out)
             dst = output_path(f, out_dir, out.suffix)
@@ -133,8 +133,8 @@ def run_batch(files: list[Path], layer: str | None, vt: ViewTransform, nr: NRPar
                              add_orig_layer=out.add_orig_layer, half=out.half,
                              compression=out.compression)
             written.append(dst)
-            progress(0.75 + 0.25 * (i + 1) / len(files), f"Escribiendo {i + 1}/{len(files)}")
-        log(f"Listo: {len(written)} EXR en {out_dir}")
+            progress(0.75 + 0.25 * (i + 1) / len(files), f"Writing {i + 1}/{len(files)}")
+        log(f"Done: {len(written)} EXR in {out_dir}")
         return written
     finally:
         shutil.rmtree(work, ignore_errors=True)

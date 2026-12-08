@@ -1,4 +1,4 @@
-"""Neural Lite Fast — aplica DLSS 5 Neural Rendering a secuencias EXR."""
+"""Neural Lite Fast — apply DLSS 5 Neural Rendering to EXR sequences."""
 from __future__ import annotations
 
 import json
@@ -93,7 +93,7 @@ def dspin(lo, hi, val, step=0.05, dec=2) -> QDoubleSpinBox:
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(f"{APP_NAME} {__version__} — DLSS 5 para EXR")
+        self.setWindowTitle(f"{APP_NAME} {__version__} — DLSS 5 for EXR")
         self.resize(1500, 900)
         self.setAcceptDrops(True)
 
@@ -115,7 +115,7 @@ class MainWindow(QMainWindow):
         lv = QVBoxLayout(left)
         lv.setContentsMargins(6, 6, 6, 6)
         row = QHBoxLayout()
-        self.btn_folder = QPushButton("Abrir carpeta")
+        self.btn_folder = QPushButton("Open folder")
         self.btn_files = QPushButton("EXRs…")
         self.btn_clear = QToolButton(text="✕")
         row.addWidget(self.btn_folder)
@@ -126,7 +126,7 @@ class MainWindow(QMainWindow):
         lv.addWidget(self.list, 1)
         form = QFormLayout()
         self.cb_layer = QComboBox()
-        form.addRow("Capa beauty", self.cb_layer)
+        form.addRow("Beauty layer", self.cb_layer)
         lv.addLayout(form)
         self.lbl_info = QLabel("—")
         self.lbl_info.setObjectName("hint")
@@ -152,13 +152,13 @@ class MainWindow(QMainWindow):
         cv.addLayout(frow)
         prow = QHBoxLayout()
         self.btn_preview = QPushButton("Preview frame  (P)")
-        self.chk_auto = QCheckBox("Preview automático")
+        self.chk_auto = QCheckBox("Auto preview")
         self.lbl_stale = QLabel("")
         self.lbl_stale.setObjectName("stale")
         prow.addWidget(self.btn_preview)
         prow.addWidget(self.chk_auto)
         prow.addWidget(self.lbl_stale, 1)
-        prow.addWidget(QLabel("Mezcla"))
+        prow.addWidget(QLabel("Mix"))
         self.sl_mix = QSlider(Qt.Orientation.Horizontal)
         self.sl_mix.setRange(0, 100)
         self.sl_mix.setValue(100)
@@ -182,10 +182,10 @@ class MainWindow(QMainWindow):
         self.cb_tone = QComboBox()
         self.cb_tone.addItems(TONE_MODES)
         self.sp_knee = dspin(0.3, 0.95, 0.75, 0.05)
-        f.addRow("Espacio de entrada", self.cb_space)
-        f.addRow("Exposición (stops)", self.sp_exp)
-        f.addRow("Altas luces", self.cb_tone)
-        f.addRow("Rodilla", self.sp_knee)
+        f.addRow("Input space", self.cb_space)
+        f.addRow("Exposure (stops)", self.sp_exp)
+        f.addRow("Highlights", self.cb_tone)
+        f.addRow("Knee", self.sp_knee)
         rv.addWidget(g)
 
         g = QGroupBox("DLSS 5 Neural Rendering")
@@ -200,37 +200,37 @@ class MainWindow(QMainWindow):
         self.sp_detail = dspin(0, 2, 1.0)
         self.sp_color = dspin(0, 1, 1.0)
         skin_row = QHBoxLayout()
-        self.chk_skin = QCheckBox("modelo")
+        self.chk_skin = QCheckBox("model")
         self.chk_skin.setChecked(True)
         self.sp_skin = dspin(0, 2, 1.0)
         self.sp_skin.setEnabled(False)
         skin_row.addWidget(self.sp_skin, 1)
         skin_row.addWidget(self.chk_skin)
-        self.chk_mask = QCheckBox("Auto mask (semántica)")
+        self.chk_mask = QCheckBox("Auto mask (semantic)")
         self.chk_ui = QCheckBox("UI correction")
         self.sp_passes = QSpinBox()
         self.sp_passes.setRange(1, 4)
-        f.addRow("Estilo", self.cb_style)
+        f.addRow("Style", self.cb_style)
         f.addRow("Preset", self.sp_preset)
-        f.addRow("Intensidad", self.sp_int)
+        f.addRow("Intensity", self.sp_int)
         f.addRow("Local structure", self.sp_struct)
         f.addRow("Local tone", self.sp_tone)
-        f.addRow("Detalle", self.sp_detail)
+        f.addRow("Detail", self.sp_detail)
         f.addRow("Color", self.sp_color)
         f.addRow("Skin", skin_row)
         f.addRow("", self.chk_mask)
         f.addRow("", self.chk_ui)
-        f.addRow("Pasadas", self.sp_passes)
+        f.addRow("Passes", self.sp_passes)
         rv.addWidget(g)
 
-        g = QGroupBox("Aplicación")
+        g = QGroupBox("Apply")
         f = QFormLayout(g)
         self.cb_apply = QComboBox()
         self.cb_apply.addItems(pipeline.APPLY_MODES)
-        f.addRow("Modo", self.cb_apply)
+        f.addRow("Mode", self.cb_apply)
         rv.addWidget(g)
 
-        g = QGroupBox("Salida")
+        g = QGroupBox("Output")
         f = QFormLayout(g)
         orow = QHBoxLayout()
         self.ed_out = QLineEdit()
@@ -238,9 +238,9 @@ class MainWindow(QMainWindow):
         orow.addWidget(self.ed_out, 1)
         orow.addWidget(self.btn_out)
         self.ed_suffix = QLineEdit("_nr")
-        self.chk_keep = QCheckBox("Conservar las otras capas/AOVs")
+        self.chk_keep = QCheckBox("Keep other layers/AOVs")
         self.chk_keep.setChecked(True)
-        self.chk_orig = QCheckBox("Agregar capa 'orig'")
+        self.chk_orig = QCheckBox("Add 'orig' layer")
         self.chk_half = QCheckBox("Half float (16 bit)")
         self.chk_half.setChecked(True)
         self.cb_comp = QComboBox()
@@ -249,20 +249,20 @@ class MainWindow(QMainWindow):
         self.sp_from = QSpinBox()
         self.sp_to = QSpinBox()
         rrow.addWidget(self.sp_from)
-        rrow.addWidget(QLabel("a"))
+        rrow.addWidget(QLabel("to"))
         rrow.addWidget(self.sp_to)
-        self.chk_perframe = QCheckBox("Una llamada por frame (más lento)")
-        f.addRow("Carpeta", orow)
-        f.addRow("Sufijo", self.ed_suffix)
+        self.chk_perframe = QCheckBox("One call per frame (slower)")
+        f.addRow("Folder", orow)
+        f.addRow("Suffix", self.ed_suffix)
         f.addRow("", self.chk_keep)
         f.addRow("", self.chk_orig)
         f.addRow("", self.chk_half)
-        f.addRow("Compresión", self.cb_comp)
-        f.addRow("Rango (índice)", rrow)
+        f.addRow("Compression", self.cb_comp)
+        f.addRow("Range (index)", rrow)
         f.addRow("", self.chk_perframe)
         rv.addWidget(g)
 
-        g = QGroupBox("Motor")
+        g = QGroupBox("Engine")
         f = QFormLayout(g)
         erow = QHBoxLayout()
         self.ed_exe = QLineEdit()
@@ -273,12 +273,12 @@ class MainWindow(QMainWindow):
         self.chk_spoof = QCheckBox("Arch spoof (RTX 20/30/40 → 50)")
         self.chk_spoof.setChecked(True)
         self.ed_extra = QLineEdit()
-        self.ed_extra.setPlaceholderText("argumentos extra")
-        self.btn_probe = QPushButton("Probar motor")
+        self.ed_extra.setPlaceholderText("extra arguments")
+        self.btn_probe = QPushButton("Test engine")
         self.lbl_engine = QLabel("")
         self.lbl_engine.setWordWrap(True)
         self.lbl_engine.setObjectName("hint")
-        f.addRow("Ejecutable", erow)
+        f.addRow("Executable", erow)
         f.addRow("", self.chk_spoof)
         f.addRow("Extra", self.ed_extra)
         f.addRow("", self.btn_probe)
@@ -304,9 +304,9 @@ class MainWindow(QMainWindow):
         bv = QVBoxLayout(bottom)
         bv.setContentsMargins(6, 0, 6, 6)
         brow = QHBoxLayout()
-        self.btn_run = QPushButton("Procesar secuencia")
+        self.btn_run = QPushButton("Process sequence")
         self.btn_run.setObjectName("primary")
-        self.btn_cancel = QPushButton("Cancelar")
+        self.btn_cancel = QPushButton("Cancel")
         self.btn_cancel.setEnabled(False)
         self.bar = QProgressBar()
         self.bar.setRange(0, 1000)
@@ -490,7 +490,7 @@ class MainWindow(QMainWindow):
         self.set_files(exr_io.collect_exrs(paths))
 
     def open_folder(self):
-        d = QFileDialog.getExistingDirectory(self, "Carpeta con EXRs", self.last_dir)
+        d = QFileDialog.getExistingDirectory(self, "Folder with EXRs", self.last_dir)
         if d:
             self.set_files(exr_io.collect_exrs([d]))
 
@@ -530,15 +530,15 @@ class MainWindow(QMainWindow):
         try:
             img = exr_io.read_exr(files[0], header_only=True)
             for layer in exr_io.rgb_layers(img):
-                self.cb_layer.addItem(layer or "rgba (principal)", layer)
+                self.cb_layer.addItem(layer or "rgba (main)", layer)
             beauty = exr_io.guess_beauty(img)
             self.cb_layer.setCurrentIndex(max(0, self.cb_layer.findData(beauty)))
             names = [l or "rgba" for l in img.layers]
-            more = f" (+{img.extra_parts} parts ignoradas)" if img.extra_parts else ""
+            more = f" (+{img.extra_parts} parts ignored)" if img.extra_parts else ""
             self.lbl_info.setText(f"{n} frame(s) · {img.width}×{img.height}{more}\n"
-                                  f"Capas: {', '.join(names)}")
+                                  f"Layers: {', '.join(names)}")
         except Exception as e:  # noqa: BLE001
-            self.lbl_info.setText(f"Error leyendo EXR: {e}")
+            self.lbl_info.setText(f"Error reading EXR: {e}")
         self.cb_layer.blockSignals(False)
         self.on_frame(0)
 
@@ -589,7 +589,7 @@ class MainWindow(QMainWindow):
         nr_disp = self.nr_cache.get(self.cache_key())
         if nr_disp is None:
             self.viewer.set_b(None)
-            self.lbl_stale.setText("Sin preview para estos ajustes — P para generar"
+            self.lbl_stale.setText("No preview for these settings — press P"
                                    if self.nr_cache else "")
             if self.chk_auto.isChecked():
                 self.auto_timer.start()
@@ -609,17 +609,17 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------- engine
     def _update_engine_status(self):
         probs = self.engine().check()
-        self.lbl_engine.setText("✔ Motor encontrado" if not probs else "⚠ " + "\n⚠ ".join(probs))
+        self.lbl_engine.setText("✔ Engine found" if not probs else "⚠ " + "\n⚠ ".join(probs))
 
     def pick_exe(self):
         f, _ = QFileDialog.getOpenFileName(self, "video2dlssnr.exe", self.ed_exe.text(),
-                                           "Ejecutable (*.exe);;Todos (*)")
+                                           "Executable (*.exe);;All (*)")
         if f:
             self.ed_exe.setText(f)
             self._update_engine_status()
 
     def pick_out(self):
-        d = QFileDialog.getExistingDirectory(self, "Carpeta de salida", self.ed_out.text())
+        d = QFileDialog.getExistingDirectory(self, "Output folder", self.ed_out.text())
         if d:
             self.ed_out.setText(d)
 
@@ -643,8 +643,8 @@ class MainWindow(QMainWindow):
 
     def on_failed(self, msg: str):
         self.append_log("ERROR: " + msg)
-        self.lbl_status.setText("Error" if msg != "Cancelado" else "Cancelado")
-        if msg != "Cancelado":
+        self.lbl_status.setText("Error" if msg != "Cancelled" else "Cancelled")
+        if msg != "Cancelled":
             self.btn_log.setChecked(True)
             QMessageBox.warning(self, APP_NAME, msg[:1500])
 
@@ -667,7 +667,7 @@ class MainWindow(QMainWindow):
 
         def fn(log, progress, cancel):
             eng.probe(log)
-        self._start(Worker(fn), lambda _: self.lbl_status.setText("Motor OK"))
+        self._start(Worker(fn), lambda _: self.lbl_status.setText("Engine OK"))
 
     def run_preview(self):
         if self.frame is None or (self.worker and self.worker.isRunning()):
@@ -684,7 +684,7 @@ class MainWindow(QMainWindow):
         def done(nr_disp):
             self.bar.setRange(0, 1000)
             self.nr_cache[key] = nr_disp
-            self.lbl_status.setText("Preview listo")
+            self.lbl_status.setText("Preview ready")
             self.refresh_b()
         w = Worker(fn)
         w.finished.connect(lambda: self.bar.setRange(0, 1000))
@@ -705,8 +705,8 @@ class MainWindow(QMainWindow):
             return pipeline.run_batch(*args, log, progress, cancel, per_frame=per_frame)
 
         def done(written):
-            self.lbl_status.setText(f"Listo: {len(written)} EXR")
-            QMessageBox.information(self, APP_NAME, f"Se escribieron {len(written)} EXR en:\n{out_dir}")
+            self.lbl_status.setText(f"Done: {len(written)} EXR")
+            QMessageBox.information(self, APP_NAME, f"Wrote {len(written)} EXR to:\n{out_dir}")
         self._start(Worker(fn), done)
 
 

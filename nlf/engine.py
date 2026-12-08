@@ -1,8 +1,7 @@
-"""Motor: video2dlssnr.exe (CLI C++/D3D12 que carga nvngx_dlssnr.dll).
+"""Engine: video2dlssnr.exe (C++/D3D12 CLI that loads nvngx_dlssnr.dll).
 
-La DLL tiene que estar al lado del .exe. Para RTX 20/30/40 hace falta la build
-parcheada de la comunidad; el CLI además reporta la GPU como RTX 50
-(--nr-arch-spoof 1).
+The DLL must sit next to the .exe. RTX 20/30/40 need the community-patched
+build; the CLI also reports the GPU as RTX 50 (--nr-arch-spoof 1).
 """
 from __future__ import annotations
 
@@ -27,13 +26,13 @@ class NRParams:
     intensity: float = 1.0       # 0..2
     local_structure: float = 1.0 # 0..2
     local_tone: float = 1.0      # 0..2
-    skin: float = -1.0           # -1 = valor del modelo, hasta 2
+    skin: float = -1.0           # -1 = model default, up to 2
     detail: float = 1.0          # 0..2
-    color: float = 1.0           # 0..1 (0 conserva el tono original)
+    color: float = 1.0           # 0..1 (0 keeps original hue)
     auto_mask: bool = False
     ui_correction: bool = False
     arch_spoof: bool = True
-    passes: int = 1              # pasadas encadenadas
+    passes: int = 1              # chained passes
     extra_args: str = ""
 
     def key(self) -> tuple:
@@ -54,15 +53,15 @@ class Video2DlssnrEngine:
         """Return a list of problems (empty = looks OK)."""
         probs = []
         if not self.exe or not self.exe.is_file():
-            probs.append("No se encontró video2dlssnr.exe (configurá la ruta en Motor).")
+            probs.append("video2dlssnr.exe not found (set the path under Engine).")
             return probs
         if self.exe.suffix.lower() == ".exe" and not (self.exe.parent / "nvngx_dlssnr.dll").is_file():
-            probs.append("Falta nvngx_dlssnr.dll al lado de video2dlssnr.exe "
-                         "(en RTX 40 usá la build parcheada).")
+            probs.append("nvngx_dlssnr.dll is missing next to video2dlssnr.exe "
+                         "(on RTX 40 use the patched build).")
         return probs
 
     def _base_cmd(self) -> list[str]:
-        if self.exe.suffix.lower() == ".py":     # motor simulado para tests
+        if self.exe.suffix.lower() == ".py":     # fake engine for tests
             return [sys.executable, str(self.exe)]
         return [str(self.exe)]
 
@@ -111,7 +110,7 @@ class Video2DlssnrEngine:
                                     stderr=subprocess.STDOUT, text=True, errors="replace",
                                     creationflags=flags)
         except OSError as e:
-            raise EngineError(f"No se pudo ejecutar el motor: {e}") from e
+            raise EngineError(f"Could not run the engine: {e}") from e
 
         def reader():
             assert proc.stdout
@@ -125,7 +124,7 @@ class Video2DlssnrEngine:
             if cancel.is_set():
                 proc.kill()
                 proc.wait()
-                raise EngineError("Cancelado")
+                raise EngineError("Cancelled")
             if poll:
                 poll()
             time.sleep(0.25)
@@ -133,7 +132,7 @@ class Video2DlssnrEngine:
         if poll:
             poll()
         if proc.returncode != 0:
-            raise EngineError(f"El motor terminó con código {proc.returncode} (mirá el log)")
+            raise EngineError(f"Engine exited with code {proc.returncode} (see log)")
 
     def process(self, in_dir: Path, stems: list[str], work: Path, p: NRParams, log: LogFn,
                 cancel: threading.Event, progress: Callable[[float], None] | None = None,
@@ -147,7 +146,7 @@ class Video2DlssnrEngine:
         for pi in range(passes):
             out_dir = work / f"pass{pi + 1}"
             out_dir.mkdir(parents=True, exist_ok=True)
-            log(f"— Pasada {pi + 1}/{passes} —")
+            log(f"— Pass {pi + 1}/{passes} —")
 
             def poll(pi=pi, out_dir=out_dir):
                 if progress and total:
@@ -157,7 +156,7 @@ class Video2DlssnrEngine:
             if per_frame or len(stems) == 1:
                 for s in stems:
                     if cancel.is_set():
-                        raise EngineError("Cancelado")
+                        raise EngineError("Cancelled")
                     self._run(self.build_args(cur_in / f"{s}.png", out_dir, p), log, cancel, poll)
             else:
                 self._run(self.build_args(cur_in, out_dir, p), log, cancel, poll)
@@ -174,7 +173,7 @@ class Video2DlssnrEngine:
                     next_in.mkdir(exist_ok=True)
                     (next_in / f"{s}.png").write_bytes(o.read_bytes())
             if missing:
-                raise EngineError(f"El motor no generó salida para {len(missing)} frame(s): "
+                raise EngineError(f"Engine produced no output for {len(missing)} frame(s): "
                                   f"{', '.join(missing[:5])}…")
             cur_in = next_in
         return result

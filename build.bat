@@ -7,6 +7,6 @@ if not exist .venv\Scripts\python.exe call run.bat
 if not exist dist\NeuralLiteFast\engine mkdir dist\NeuralLiteFast\engine
 copy /y engine\README.txt dist\NeuralLiteFast\engine\ >nul
 echo.
-echo Listo: dist\NeuralLiteFast\NeuralLiteFast.exe
-echo Copia video2dlssnr.exe + nvngx_dlssnr.dll en dist\NeuralLiteFast\engine\
+echo Done: dist\NeuralLiteFast\NeuralLiteFast.exe
+echo Copy video2dlssnr.exe + nvngx_dlssnr.dll into dist\NeuralLiteFast\engine\
 pause

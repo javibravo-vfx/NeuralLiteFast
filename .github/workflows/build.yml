@@ -28,7 +28,7 @@ jobs:
           New-Item -ItemType Directory -Force dist\NeuralLiteFast\engine | Out-Null
           Copy-Item engine\README.txt dist\NeuralLiteFast\engine\
           Copy-Item README.md dist\NeuralLiteFast\
-          Compress-Archive -Path dist\NeuralLiteFast\* -DestinationPath NeuralLiteFast-v${{ steps.ver.outputs.version }}-win64.zip
+          Compress-Archive -Path dist\NeuralLiteFast -DestinationPath NeuralLiteFast-v${{ steps.ver.outputs.version }}-win64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: NeuralLiteFast-win64
@@ -41,5 +41,5 @@ jobs:
           target_commitish: ${{ github.sha }}
           files: NeuralLiteFast-*-win64.zip
           body: |
-            Descomprimí y poné video2dlssnr.exe + nvngx_dlssnr.dll (parcheada para RTX 40) en la carpeta engine\.
-            Driver NVIDIA 616.56+. Ver README.
+            Extract the zip (it contains the NeuralLiteFast folder) and put video2dlssnr.exe + nvngx_dlssnr.dll (Ada-patched for RTX 40) in engine\.
+            NVIDIA driver 616.56+. See README.

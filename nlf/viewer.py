@@ -1,4 +1,4 @@
-"""Visor A/B con cortina: izquierda = original, derecha = DLSS 5."""
+"""A/B wipe viewer: left = original, right = DLSS 5."""
 from __future__ import annotations
 
 import numpy as np
@@ -30,7 +30,7 @@ class ABViewer(QWidget):
         self._fit = True
         self._drag = None
         self._last = QPointF()
-        self.message = "Arrastrá una carpeta o EXRs acá"
+        self.message = "Drop a folder or EXR files here"
         self.label_a = "ORIGINAL"
         self.label_b = "DLSS 5"
 

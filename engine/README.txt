@@ -1,8 +1,8 @@
-Poné acá el motor (la app lo encuentra solo):
+Put the engine here (the app finds it automatically):
 
   engine\video2dlssnr.exe        <- github.com/DaniilSokolyuk/video2dlssnr
-  engine\nvngx_dlssnr.dll        <- DLSS 5 NR (310.8.0). En RTX 20/30/40: build parcheada para Ada
-  engine\(resto de archivos que trae video2dlssnr: nvngx.dll_dlssnr.dll, etc.)
+  engine\nvngx_dlssnr.dll        <- DLSS 5 NR (310.8.0). On RTX 20/30/40: Ada-patched build
+  engine\(any other files video2dlssnr ships with: nvngx.dll_dlssnr.dll, etc.)
 
-Driver NVIDIA 616.56 o más nuevo.
-Estos archivos de NVIDIA no se incluyen ni se redistribuyen con esta app.
+NVIDIA driver 616.56 or newer.
+These NVIDIA files are not included or redistributed with this app.
