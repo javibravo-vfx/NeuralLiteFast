@@ -168,7 +168,7 @@ def write_layers(path, src, relit, albedo, space):
         f.write(str(path))
 
 
-def process(files, hdr, out_dir, vt, runtime, seed, steps, log, progress, cancel):
+def process(files, hdr, out_dir, vt, runtime, seed, steps, log, progress, cancel, layer=None):
     if not files or len(files) > MAX_FRAMES:
         raise ValueError("Select 1–57 frames from one continuous shot.")
     if not hdr.is_file() or hdr.suffix.lower() != ".hdr":
@@ -190,7 +190,7 @@ def process(files, hdr, out_dir, vt, runtime, seed, steps, log, progress, cancel
         for i, path in enumerate(files):
             if cancel.is_set():
                 raise RuntimeError("Cancelled")
-            frame = pipeline.load_frame(path, None, vt)
+            frame = pipeline.load_frame(path, layer, vt)
             if frame.img.extra_parts:
                 raise ValueError("Multipart EXR is not supported by this beta.")
             current_size = frame.rgb.shape[1::-1]

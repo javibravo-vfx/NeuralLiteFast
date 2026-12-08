@@ -24,11 +24,11 @@ jobs:
       - run: python tests/test_core.py
       - run: python tests/test_relight.py
       - run: python tests/test_dependencies.py
+      - run: python tests/test_layout.py
       - run: pyinstaller --noconfirm --clean --windowed --name NeuralLiteFast --icon assets/NeuralLiteFast.ico --add-data "assets;assets" app.py
       - shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist\NeuralLiteFast\engine | Out-Null
-          Copy-Item engine\README.txt dist\NeuralLiteFast\engine\
+          Copy-Item -Recurse engine dist\NeuralLiteFast\engine
           Copy-Item README.md dist\NeuralLiteFast\
           Compress-Archive -Path dist\NeuralLiteFast -DestinationPath NeuralLiteFast-v${{ steps.ver.outputs.version }}-win64.zip
       - uses: actions/upload-artifact@v4
@@ -44,6 +44,6 @@ jobs:
           target_commitish: ${{ github.sha }}
           files: NeuralLiteFast-*-win64.zip
           body: |
-            Extract the zip (it contains the NeuralLiteFast folder). In DLSS 5, use Download dependencies; import a compatible local NVIDIA runtime if needed.
+            Extract the zip (it contains the NeuralLiteFast folder). In DLSS 5, use Download dependencies; import a compatible local NVIDIA runtime if needed. Engine files now live in engine\dlss5\ (older installs are moved automatically).
             NVIDIA driver 616.56+ for DLSS 5. See README.
-            Beta 2: per-tab Download dependencies buttons, Camera Pin-inspired cyan tabs, optional UniRelight runtime/model bootstrap. NVIDIA runtime DLL is supplied locally. Research/evaluation only for UniRelight.
+            Relighting (UniRelight) is experimental and research / non-commercial only.

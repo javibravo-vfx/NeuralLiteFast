@@ -126,6 +126,11 @@ QToolTip {{ background: #262626; color: {c['plf_fg']}; border: 1px solid {c['plf
 
 /* ---- top / bottom bars (Photo Lite Fast) ---- */
 QFrame#appbar {{ background: {c['appbar']}; border-bottom: 1px solid #2a2a2a; }}
+QFrame#vline {{ background: {c['line']}; }}
+QFrame#expbar {{ background: {c['viewer']}; border-bottom: 1px solid #242424; }}
+QLabel#expLabel {{ color: {c['muted']}; }}
+QSlider#exp::sub-page:horizontal {{ background: #303030; }}
+QSlider#exp::add-page:horizontal {{ background: #303030; }}
 QFrame#statusbar {{ background: {c['appbar']}; border-top: 1px solid #2a2a2a; }}
 QToolButton#ib {{ background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 4px; }}
 QToolButton#ib:hover {{ background: {c['plf_hover']}; }}

@@ -1,49 +1,118 @@
-# Neural Lite Fast User Guide
+# Neural Lite Fast — User guide
+
+## Layout
+
+Every tab has the same controls in the same place:
+
+| Where | What |
+| :--- | :--- |
+| Top bar, left | Open folder · Open EXR files · **Layer** · **Input** (color space) |
+| Top bar, right | **Download dependencies** for that tab |
+| Above the viewport | **Exposure** slider (±6 EV; type up to ±10 EV), `0` resets |
+| Tab bar, right | Settings ⚙ · side panel · fullscreen |
+| Bottom bar | Status · frame navigation · **Preview  P** · **Process sequence** |
+
+Engine files live in one folder per tab: `engine\dlss5\` and `engine\relighting\`.
+
+## Shortcuts
+
+| Key | Action |
+| :--- | :--- |
+| `Ctrl+O` | Open folder |
+| `P` | Preview the current frame |
+| `←` `→` | Previous / next frame |
+| `Tab` | Show / hide the side panel |
+| `F11` | Fullscreen |
+| Wheel · drag | Zoom · pan |
+| Double-click · `F` | Fit |
+| `1` | 100% |
+| Drag the wipe line / right-click | A/B wipe |
+
+Numbers in the side panel are dragged left/right (Shift = fine, Ctrl = coarse); click to type.
+Double-click the exposure slider to reset it.
 
 ## DLSS 5
 
-1. Open the **DLSS 5** tab and click **Download dependencies**. This installs the public [video2dlssnr](https://github.com/DaniilSokolyuk/video2dlssnr) CLI and its shim under `engine\`.
-2. Use **Engine → Import NVIDIA DLL** to select a compatible local `nvngx_dlssnr.dll`. The proprietary NVIDIA runtime is supplied separately. The DLSS 5 engine requires an NVIDIA RTX GPU and driver **616.56** or newer.
-3. Click **Test engine** to check that Neural Rendering initializes on your card.
-4. Drop an EXR sequence, choose the **Layer** and **Input** color space, then adjust the exposure.
-5. Press **P** to preview the current frame. Adjust the controls and use the A/B wipe to compare. Set the output folder and suffix, then click **Process sequence**.
+### Setup
 
-DLSS 5 works on a display image. The **Soft** highlight mode uses a reversible shoulder before the sRGB encoding. **Delta** subtracts the round-tripped input from the processed result and adds that difference back to the source in its input color space. **Mix** adjusts the result in linear without rerunning the model. The output retains the selected layer's alpha and can copy other AOVs when **Keep AOVs** is enabled.
+1. **Download dependencies** downloads the verified public video2dlssnr CLI (pinned version,
+   SHA-256 checked) into `engine\dlss5\`. Existing files are never replaced.
+2. **Engine → Import NVIDIA DLL** copies your local `nvngx_dlssnr.dll` next to it.
+   On RTX 20/30/40 use the Ada-patched build (310.8.0); *Arch spoof* (on by default) reports the GPU as RTX 50.
+3. **Engine → Test engine** should report the NR feature as created.
 
-DLSS processing is 1:1. Only the first part of a multipart EXR is processed. The engine estimates motion from the images rather than reading depth or motion-vector AOVs. Use **One call per frame** if your CLI version cannot process a folder in a single run.
+### Workflow
+
+1. Drop a folder or EXR files on the window.
+2. Pick the **Layer** (beauty) and the **Input** space (ACEScg for ACES renders).
+3. Set **Exposure** so the viewer looks right: DLSS 5 works on what it sees, like a game's final frame.
+4. **P** previews the current frame. Tweak style, intensity, structure, tone, detail, color, skin,
+   auto mask and passes, then press **P** again.
+5. **Process sequence**. By default the whole sequence runs in one engine session, which keeps
+   temporal coherence. *One call per frame* is only a fallback for CLI versions that can't process
+   folders — expect flicker, since the engine has no history between frames.
+
+### How it works
+
+```
+EXR (linear / ACEScg / AP0)
+  └─ layer → linear Rec.709 → exposure → reversible shoulder → sRGB → 16-bit PNG
+        └─ video2dlssnr.exe  (DLSS 5 NR, chained passes)
+              └─ 16-bit PNG → exact inverse → original space
+                    └─ Delta: original + (DLSS − round trip) → mix → EXR
+```
+
+- **Reversible shoulder:** nothing changes below the knee. Above it, highlights are compressed
+  with a curve that has an exact inverse and infinite range, so they come back into the EXR.
+- **Delta** (default): only adds what DLSS 5 changed. Untouched pixels come out identical,
+  out-of-gamut and negative values included. **Replace** uses the DLSS 5 image as is.
+- **Mix:** applied in linear, live in the viewer, without re-running the engine.
+- **Alpha and AOVs:** the original alpha is kept; other layers are copied when *Keep AOVs* is on.
+
+### Limitations
+
+- Motion vectors come from optical flow. Your Z / motion-vector AOVs aren't used yet.
+- Only the first part of multipart EXRs is processed.
+- No upscaling (1:1).
+- The NVIDIA runtime is a leaked, modified build: keep that in mind for client work.
 
 ## Relighting (experimental)
 
-This tab uses [UniRelight](https://github.com/nv-tlabs/UniRelight) under NVIDIA's [non-commercial license](https://github.com/nv-tlabs/UniRelight/blob/main/LICENSE). It is intended for research and non-commercial evaluation.
+Relights a shot from an equirectangular `.hdr` with NVIDIA
+[UniRelight](https://github.com/nv-tlabs/UniRelight). **Research / non-commercial use only**
+([license](https://github.com/nv-tlabs/UniRelight/blob/main/LICENSE)) — not for client productions.
 
-1. Install WSL2 with Ubuntu (`wsl --install -d Ubuntu` if needed) and verify NVIDIA GPU access with `nvidia-smi` in Ubuntu.
-2. Under **Relighting**, click **Download dependencies**. With the runtime fields blank, this sets up a dedicated Python/CUDA environment and downloads the model weights into WSL. Managed files live under `~/.local/share/NeuralLiteFast`. Setup can take time and disk space. See **Log** for progress and errors.
-3. If you already have a UniRelight environment, enter the absolute Linux paths to its checkout and Python. Use **Download weights only** to add the models. If prompted, [authenticate with Hugging Face](https://github.com/nv-tlabs/UniRelight#download-model-weights) inside WSL and retry.
-4. Load a still or up to 57 consecutive EXR frames from one shot and pick a Radiance equirectangular `.hdr` environment. Choose the input color space and exposure.
-5. Use **Preview frame** to run the model on the selected frame, then **Process sequence**. Compare the relit image or albedo in the A/B viewer.
+### Setup
 
-Output files use the `*_relight.####.exr` naming pattern. They preserve source channels and EXR data/display windows and add floating-point `relight.R/G/B` and `relight_albedo.R/G/B` layers. Multipart inputs are rejected. The model processes an LDR proxy at 848×480, and the generated layers are approximate linear RGB mapped back to the source dimensions. The video model uses a 57-frame window and pads shorter clips. Separate clips can differ in appearance at the joins.
+Needs WSL2 with Ubuntu and CUDA visible inside it (`nvidia-smi` works in Ubuntu).
+If needed, run `wsl --install -d Ubuntu` in an administrator terminal once.
 
-The Windows package and automated EXR I/O tests have been validated. Full WSL setup, GPU inference and VRAM requirements still need validation on a real machine.
+**Download dependencies** installs a dedicated Miniforge env, the pinned UniRelight source
+(`27d86df8`), its Python/CUDA dependencies and the model weights, then tests CUDA and the imports.
+It takes a while and many GB. Everything goes to `~/.local/share/NeuralLiteFast` **inside WSL**:
+the Linux file system is many times faster than running from `engine\relighting\` through `/mnt/c`.
 
-## Viewer shortcuts
+To use your own runtime, fill *Checkout* and *Python* (Linux paths) and press the same button: it
+only downloads the weights and tests that environment. If Hugging Face asks for access, follow the
+[upstream instructions](https://github.com/nv-tlabs/UniRelight#download-model-weights) inside WSL
+and use **Download weights only**. The app never asks for tokens.
 
-| Action | Shortcut |
-| :--- | :--- |
-| Preview selected frame in DLSS 5 | **P** |
-| Previous / next frame in DLSS 5 | **← / →** |
-| Fit to viewport | **F** or double-click |
-| 100% zoom | **1** |
-| Zoom / pan | Mouse wheel / drag |
-| Compare A/B | Drag the wipe or right-click |
-| Toggle side panel / fullscreen | **Tab / F11** |
+### Workflow
 
-## Updates and source build
+1. Open 1–57 EXRs from one continuous shot; pick Layer, Input and Exposure.
+2. Load the HDRI under **Lighting**.
+3. **P** runs the model on the current frame (temporary output).
+4. **Process sequence** runs up to 57 frames in one inference (shorter clips are padded; a single
+   still uses the image path). Split longer shots; coherence between clips isn't guaranteed.
+5. Switch **View** between Relighting and Albedo in the bottom bar and compare with the A/B wipe.
 
-Use **Check for updates** in the gear menu. The updater preserves your `engine\` folder and `settings.json`.
+Outputs are new `*_relight.####.exr` files (never overwrite) with the original channels plus
+`relight.R/G/B` and `relight_albedo.R/G/B`. The model works in LDR at 848×480: results are scaled
+back to the source size and are approximate linear RGB, not recovered HDR.
+Multipart EXRs are rejected. GPU memory on a 24 GB card is still unverified.
 
-On Windows, run `run.bat` for a local virtual environment with Python 3.10+ and the app dependencies. Use `build.bat` to produce the portable executable with PyInstaller.
+## Updates and settings
 
-Run `python tests/test_core.py`, `python tests/test_relight.py` and `python tests/test_dependencies.py` to check EXR processing and dependency setup with simulated engines.
-
-Inter fonts are provided under the SIL Open Font License 1.1.
+The ⚙ menu checks GitHub for a newer release (optionally on startup) and installs it: it downloads
+the zip, verifies size and SHA-256, swaps the program files, keeps `engine\` and `settings.json`,
+rolls back if the copy fails and reopens the app. The same menu has **Reset all settings to defaults**.

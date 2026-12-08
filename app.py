@@ -12,18 +12,20 @@ from pathlib import Path
 from PySide6.QtCore import QThread, QTimer, Qt, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
-    QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider,
+    QApplication, QCheckBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
+    QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSlider,
     QSplitter, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from nlf import APP_NAME, __version__, exr_io, pipeline, theme, updater, dependencies
-from nlf.color import INPUT_SPACES, TONE_MODES, ViewTransform
+from nlf.color import TONE_MODES, ViewTransform
 from nlf.engine import STYLES, EngineError, NRParams, Video2DlssnrEngine
 from nlf.theme import C
 from nlf.viewer import ABViewer
 from nlf.relight_ui import RelightingTab
-from nlf.widgets import DD, INum, Num, Combo, Section, Seg, ib, pill
+from nlf.chrome import ExposureBar, SourceBar, TransportBar
+from nlf import layout
+from nlf.widgets import INum, Num, Combo, Section, Seg, ib, pill
 
 
 def app_dir() -> Path:
@@ -58,13 +60,6 @@ class Worker(QThread):
             self.failed.emit(traceback.format_exc())
 
 
-def hline() -> QFrame:
-    f = QFrame()
-    f.setFixedSize(1, 20)
-    f.setStyleSheet(f"background: {C['line']};")
-    return f
-
-
 # ------------------------------------------------------------------ main window
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -84,6 +79,7 @@ class MainWindow(QMainWindow):
         self.last_dir = ""
         self.check_updates_on_start = True
 
+        self.engine_moved = layout.migrate(app_dir())
         self._build_ui()
         self._load_settings()
         self._wire()
@@ -95,47 +91,36 @@ class MainWindow(QMainWindow):
     # ================================================================== UI
     def _build_ui(self):
         # ---------------------------------------------------------- app bar
-        bar = QFrame()
-        bar.setObjectName("appbar")
-        bh = QHBoxLayout(bar)
-        bh.setContentsMargins(10, 6, 10, 6)
-        bh.setSpacing(6)
-        self.b_folder = ib(theme.icon("folder"), "Open folder with EXRs  (Ctrl+O)")
-        self.b_files = ib(theme.icon("files"), "Open EXR files")
-        self.cb_layer = Combo()
-        self.cb_layer.setMinimumWidth(110)
-        self.cb_space = Combo()
-        self.cb_space.addItems(list(INPUT_SPACES))
-        self.sp_exp = Num(-10, 10, 0.0, 0.1, 1, width=70, suffix=" EV")
-        self.sp_exp.setObjectName("")
-        self.sp_exp.setToolTip("Exposure before DLSS 5 — drag left/right, double-click to type")
-        bh.addWidget(self.b_folder)
-        bh.addWidget(self.b_files)
-        bh.addWidget(hline())
-        bh.addWidget(DD("Layer:", self.cb_layer))
-        bh.addWidget(DD("Input:", self.cb_space))
-        bh.addWidget(DD("Exposure:", self.sp_exp))
-        bh.addStretch(1)
-        self.lbl_title = QLabel("")
-        self.lbl_title.setObjectName("title")
-        bh.addWidget(self.lbl_title)
-        bh.addStretch(1)
+        self.src = SourceBar("Download the public video2dlssnr CLI into engine\\dlss5")
+        bar = self.src
+        self.b_folder, self.b_files = self.src.b_folder, self.src.b_files
+        self.cb_layer, self.cb_space = self.src.cb_layer, self.src.cb_space
+        self.lbl_title, self.b_download = self.src.lbl_title, self.src.b_download
+
+        # app-wide buttons live in the tab bar corner (same place on every tab)
         self.b_gear = ib(theme.icon("gear"), "Settings")
         self.b_panel = ib(theme.icon("panel"), "Show/hide the side panel  (Tab)", checkable=True)
         self.b_panel.setChecked(True)
         self.b_full = ib(theme.icon("fullscreen"), "Fullscreen  (F11)")
-        self.b_download = QPushButton("Download dependencies")
-        self.b_download.setIcon(theme.icon("update", size=16))
-        self.b_download.setToolTip("Download the public video2dlssnr CLI into the portable engine folder")
-        bh.addWidget(self.b_download)
-        bh.addWidget(self.b_gear)
-        bh.addWidget(self.b_panel)
-        bh.addWidget(self.b_full)
+        corner = QWidget()
+        ch = QHBoxLayout(corner)
+        ch.setContentsMargins(0, 2, 8, 2)
+        ch.setSpacing(4)
+        for b in (self.b_gear, self.b_panel, self.b_full):
+            ch.addWidget(b)
         self.gear_menu = QMenu(self)
         self.b_gear.clicked.connect(self._show_gear_menu)
 
         # ----------------------------------------------------------- viewer
         self.viewer = ABViewer()
+        self.expbar = ExposureBar("Exposure before DLSS 5 — DLSS 5 works on what it sees, like a game's final frame")
+        self.sp_exp = self.expbar
+        viewcol = QWidget()
+        vc = QVBoxLayout(viewcol)
+        vc.setContentsMargins(0, 0, 0, 0)
+        vc.setSpacing(0)
+        vc.addWidget(self.expbar)
+        vc.addWidget(self.viewer, 1)
 
         # ------------------------------------------------------- side panel
         inner = QWidget()
@@ -231,7 +216,7 @@ class MainWindow(QMainWindow):
 
         s = self.sec_engine = Section("Engine")
         self.ed_exe = QLineEdit()
-        self.ed_exe.setPlaceholderText("engine\\video2dlssnr.exe")
+        self.ed_exe.setPlaceholderText("engine\\dlss5\\video2dlssnr.exe")
         self.b_exe = QPushButton("…")
         self.b_exe.setObjectName("sm")
         self.p_spoof = pill("Arch spoof", True, "Report RTX 20/30/40 as RTX 50 to the model")
@@ -268,55 +253,16 @@ class MainWindow(QMainWindow):
 
         self.split = QSplitter()
         self.split.setHandleWidth(1)
-        self.split.addWidget(self.viewer)
+        self.split.addWidget(viewcol)
         self.split.addWidget(self.side)
         self.split.setStretchFactor(0, 1)
         self.split.setSizes([1200, 340])
 
         # -------------------------------------------------------- status bar
-        sb = QFrame()
-        sb.setObjectName("statusbar")
-        hh = QHBoxLayout(sb)
-        hh.setContentsMargins(12, 5, 10, 5)
-        hh.setSpacing(8)
-        self.lbl_info = QLabel("")
-        self.lbl_info.setObjectName("info")
-        self.bar = QProgressBar()
-        self.bar.setRange(0, 1000)
-        self.bar.setTextVisible(False)
-        self.bar.setFixedWidth(160)
-        self.bar.hide()
-        self.lbl_status = QLabel("")
-        self.lbl_status.setObjectName("status")
-        self.b_prev = ib(theme.icon("prev"), "Previous frame  (←)")
-        self.b_next = ib(theme.icon("next"), "Next frame  (→)")
-        for b in (self.b_prev, self.b_next):
-            b.setFixedSize(28, 28)
-        self.lbl_nav = QLabel("0 / 0")
-        self.lbl_nav.setObjectName("nav")
-        self.lbl_nav.setMinimumWidth(64)
-        self.lbl_nav.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.slider = QSlider(Qt.Orientation.Horizontal)
-        self.slider.setFixedWidth(240)
-        self.slider.setEnabled(False)
-        self.b_preview = QPushButton("Preview  P")
-        self.b_preview.setToolTip("Run DLSS 5 on the current frame")
-        self.b_run = QPushButton("Process sequence")
-        self.b_run.setObjectName("primary")
-        self.b_cancel = QPushButton("Cancel")
-        self.b_cancel.setObjectName("danger")
-        self.b_cancel.hide()
-        hh.addWidget(self.lbl_info)
-        hh.addWidget(self.bar)
-        hh.addWidget(self.lbl_status, 1)
-        hh.addWidget(self.b_prev)
-        hh.addWidget(self.lbl_nav)
-        hh.addWidget(self.b_next)
-        hh.addWidget(self.slider)
-        hh.addSpacing(6)
-        hh.addWidget(self.b_preview)
-        hh.addWidget(self.b_run)
-        hh.addWidget(self.b_cancel)
+        sb = self.transport = TransportBar("Run DLSS 5 on the current frame")
+        self.lbl_info, self.bar, self.lbl_status = sb.lbl_info, sb.bar, sb.lbl_status
+        self.b_prev, self.b_next, self.lbl_nav, self.slider = sb.b_prev, sb.b_next, sb.lbl_nav, sb.slider
+        self.b_preview, self.b_run, self.b_cancel = sb.b_preview, sb.b_run, sb.b_cancel
 
         root = QWidget()
         root.setObjectName("root")
@@ -331,26 +277,27 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(root, "DLSS 5")
         self.relight_tab = RelightingTab(Worker)
         self.tabs.addTab(self.relight_tab, "Relighting")
+        self.tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
         self.tabs.currentChanged.connect(self._tab_changed)
         self.relight_tab.busyChanged.connect(lambda busy: self.tabs.setTabEnabled(0, not busy))
         self.setCentralWidget(self.tabs)
 
-        self.dlss_actions = []
-        for key, fn in (("P", self.run_preview), ("Left", lambda: self.step(-1)),
-                        ("Right", lambda: self.step(1)), ("Ctrl+O", self.open_folder),
+        # Shortcuts act on whichever tab is showing, so they mean the same thing everywhere.
+        dlss, rel = (lambda: self.tabs.currentIndex() == 0), self.relight_tab
+        for key, fn in (("P", lambda: self.run_preview() if dlss() else rel.process(True)),
+                        ("Left", lambda: self.step(-1) if dlss() else rel.step(-1)),
+                        ("Right", lambda: self.step(1) if dlss() else rel.step(1)),
+                        ("Ctrl+O", lambda: self.open_folder() if dlss() else rel.open_folder()),
                         ("Tab", lambda: self.b_panel.toggle()), ("F11", self.toggle_full)):
             a = QAction(self)
             a.setShortcut(QKeySequence(key))
             a.triggered.connect(fn)
             self.addAction(a)
-            self.dlss_actions.append(a)
 
         self.color_timer = QTimer(self, singleShot=True, interval=250)
         self.auto_timer = QTimer(self, singleShot=True, interval=700)
 
     def _tab_changed(self, index):
-        for action in self.dlss_actions:
-            action.setEnabled(index == 0)
         if index != 0:
             self.auto_timer.stop()
 
@@ -358,6 +305,7 @@ class MainWindow(QMainWindow):
         self.b_folder.clicked.connect(self.open_folder)
         self.b_files.clicked.connect(self.open_files)
         self.b_panel.toggled.connect(self.side.setVisible)
+        self.b_panel.toggled.connect(self.relight_tab.side.setVisible)
         self.b_full.clicked.connect(self.toggle_full)
         self.b_prev.clicked.connect(lambda: self.step(-1))
         self.b_next.clicked.connect(lambda: self.step(1))
@@ -424,7 +372,8 @@ class MainWindow(QMainWindow):
         return Video2DlssnrEngine(self.ed_exe.text().strip())
 
     def _default_exe(self) -> str:
-        for c in (app_dir() / "engine" / "video2dlssnr.exe", app_dir() / "video2dlssnr.exe"):
+        for c in (layout.tab_dir(app_dir(), layout.DLSS5) / "video2dlssnr.exe",
+                  app_dir() / "video2dlssnr.exe"):
             if c.is_file():
                 return str(c)
         return ""
@@ -454,7 +403,7 @@ class MainWindow(QMainWindow):
                 pass
 
     def _apply_settings(self, s: dict):
-        self.ed_exe.setText(s.get("exe") or self._default_exe())
+        self.ed_exe.setText(layout.remap_exe(s.get("exe") or "", app_dir()) or self._default_exe())
         self._set_combo(self.cb_space, s.get("space"), "ACEScg (AP1)")
         self.sp_exp.setValue(s.get("exposure", 0.0))
         self.seg_tone.setIndex(self._idx(TONE_MODES, s.get("tone")))
@@ -863,7 +812,7 @@ class MainWindow(QMainWindow):
         # Keep custom or patched installations intact: the downloader only fills missing files.
         old = self.ed_exe.text().strip()
         custom = Path(old) if old else None
-        target = custom.parent if custom and custom.is_file() else app_dir() / "engine"
+        target = custom.parent if custom and custom.is_file() else layout.tab_dir(app_dir(), layout.DLSS5)
         if QMessageBox.question(self, APP_NAME,
                 "Download the public video2dlssnr CLI into:\n" + str(target) +
                 "\n\nExisting files are never replaced. NVIDIA's proprietary Neural Rendering DLL is not included; "

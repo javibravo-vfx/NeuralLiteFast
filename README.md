@@ -2,39 +2,64 @@
   <img src="assets/icon256.png" width="96" alt="Neural Lite Fast logo">
   <h1>Neural Lite Fast</h1>
   <h3>DLSS 5 + Relighting for EXR</h3>
-  <p><strong>A portable Windows tool for neural rendering and experimental relighting of VFX shots.</strong></p>
+  <p><strong>Neural rendering on EXR sequences for Windows and VFX artists, with linear EXR back.</strong></p>
 </div>
 
 ## Download
 
 | Platform | Direct download |
 | :--- | :--- |
-| Windows x64 | **[Download Neural Lite Fast — Portable ZIP](https://github.com/javibravo-vfx/NeuralLiteFast/releases/download/v0.3.0/NeuralLiteFast-v0.3.0-win64.zip)** |
+| Windows 10 / 11 (64-bit) | **[Download Neural Lite Fast — Portable ZIP](https://github.com/javibravo-vfx/NeuralLiteFast/releases/download/v0.4.0/NeuralLiteFast-v0.4.0-win64.zip)** |
 
-Extract the ZIP and run `NeuralLiteFast.exe`. Use **Download dependencies** in the tab you want to set up. DLSS 5 requires a compatible NVIDIA RTX runtime, and Relighting requires WSL2 with Ubuntu. See the [setup guide](docs/USER-GUIDE.md) for both.
+Extract the ZIP and run `NeuralLiteFast.exe`. No installation required. Then press **Download dependencies** in the tab you want to use.
+
+Requires an NVIDIA RTX GPU and driver 616.56 or newer.
+
+**Best paired with [Photo Lite Fast](https://github.com/javibravo-vfx/PhotoLiteFast), [3D Lite Fast](https://github.com/javibravo-vfx/3DLiteFast) and [VFX Explorer](https://github.com/javibravo-vfx/VFX-Explorer).**
 
 ## Features
 
-- **DLSS 5 Neural Rendering** — preview a frame or process an EXR sequence at its original resolution. Adjust intensity, structure, tone and detail.
-- **Linear EXR workflow** — select a beauty layer and input space (linear Rec.709, ACEScg or ACES2065-1). Delta mode blends the model's changes back into the source and can preserve alpha and other AOVs.
-- **A/B viewer** — compare the input and output with a wipe, inspect pixels and step through frames.
-- **Experimental Relighting** — use an HDRI to guide UniRelight and export relit RGB and albedo as separate EXR layers. Research and non-commercial evaluation only.
-- **Portable** — install dependencies on demand and check for app updates in the gear menu.
+- **DLSS 5 on EXR** — run DLSS 5 Neural Rendering on CG renders or plates and get scene-linear EXR back.
+- **Lossless round trip** — reversible highlight shoulder and **Delta** mode: pixels the model didn't touch come out identical, out-of-gamut values included.
+- **ACES color management** — Rec.709, ACEScg and ACES2065-1 input, exposure slider above the viewport.
+- **A/B viewer** — wipe between original and result, live mix, frame-by-frame preview before processing.
+- **Keeps your EXR intact** — original alpha and AOVs carried over, never overwrites your sources.
+- **Relighting (experimental)** — relight a shot from an HDRI with NVIDIA UniRelight and get relight + albedo layers.
+- **Portable** — one folder, engine files per tab, automatic updates.
+
+Works on single- and multi-layer EXR (first part of multipart files).
 
 ## Screenshots
 
-**DLSS 5 · EXR sequence viewer**
+**DLSS 5 · ACEScg input**
 
-![Neural Lite Fast — DLSS 5 controls and an open studio render](docs/screenshots/dlss-5.jpg)
+![Neural Lite Fast — DLSS 5 tab with exposure slider and A/B viewer](docs/screenshots/dlss-5.jpg)
 
-**Relighting · source and HDRI controls**
+**Relighting · UniRelight (experimental)**
 
-![Neural Lite Fast — experimental UniRelight workspace](docs/screenshots/relighting.jpg)
+![Neural Lite Fast — Relighting tab](docs/screenshots/relighting.jpg)
 
 *Screenshots show a Blender studio EXR loaded in the app.*
 
+## Folder layout
+
+```
+NeuralLiteFast/
+├── NeuralLiteFast.exe
+├── engine/
+│   ├── dlss5/          video2dlssnr + NVIDIA runtime
+│   └── relighting/     notes (the UniRelight runtime lives inside WSL)
+└── settings.json
+```
+
+Updates never touch `engine\` or `settings.json`. Installs from v0.3 or older are moved into `engine\dlss5\` automatically.
+
+> Independent tool, not an NVIDIA product. DLSS 5 runs through the community
+> [video2dlssnr](https://github.com/DaniilSokolyuk/video2dlssnr) CLI; the NVIDIA runtime is not included.
+> Relighting uses [UniRelight](https://github.com/nv-tlabs/UniRelight), licensed for **research / non-commercial use only** — don't use it on client work.
+
 ---
 
-[Setup, workflow & shortcuts](docs/USER-GUIDE.md) · [Release notes](https://github.com/javibravo-vfx/NeuralLiteFast/releases)
+[User guide & shortcuts](docs/USER-GUIDE.md) · [Release notes](https://github.com/javibravo-vfx/NeuralLiteFast/releases) · [Build from source](docs/BUILD.md)
 
 Created by **Javi Bravo**.

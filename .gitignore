@@ -4,5 +4,6 @@ build/
 dist/
 *.spec
 settings.json
-engine/*.exe
-engine/*.dll
+engine/**/*.exe
+engine/**/*.dll
+engine/**/*.LICENSE.txt

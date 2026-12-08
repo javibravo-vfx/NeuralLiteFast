@@ -1,11 +1,7 @@
-DLSS 5 > Download dependencies installs the verified public video2dlssnr CLI here:
-  engine\video2dlssnr.exe
-  engine\nvngx.dll_dlssnr.dll
-  engine\video2dlssnr.LICENSE.txt
+One folder per tab, so nothing gets mixed:
 
-The proprietary NVIDIA Neural Rendering runtime is not bundled or downloaded:
-  engine\nvngx_dlssnr.dll
-Use Import NVIDIA DLL in the Engine section to select a compatible local copy.
-Existing files are never overwritten. Test engine validates actual GPU compatibility.
+  engine\dlss5\        DLSS 5 engine (video2dlssnr + NVIDIA runtime)
+  engine\relighting\   Relighting notes (the UniRelight runtime itself lives inside WSL)
 
-NVIDIA driver 616.56 or newer.
+Each folder has its own README.txt. App updates never touch engine\.
+Files from older versions that sat directly in engine\ are moved to engine\dlss5\ on startup.

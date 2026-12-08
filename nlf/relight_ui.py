@@ -5,14 +5,15 @@ import tempfile
 from PySide6.QtCore import Qt, Signal, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QCheckBox,
-    QFileDialog, QMessageBox, QSplitter, QScrollArea, QPlainTextEdit, QProgressBar, QSlider,
+    QWidget, QVBoxLayout, QLineEdit, QPushButton, QCheckBox,
+    QFileDialog, QMessageBox, QSplitter, QScrollArea, QPlainTextEdit,
 )
 
-from . import relight, relight_setup, pipeline, exr_io, theme
-from .color import ViewTransform, INPUT_SPACES
+from . import relight, relight_setup, pipeline, exr_io
+from .color import ViewTransform
 from .viewer import ABViewer
-from .widgets import Section, Combo, INum, Num
+from .widgets import DD, Section, Combo, INum
+from .chrome import ExposureBar, SourceBar, TransportBar
 
 
 class RelightingTab(QWidget):
@@ -32,20 +33,11 @@ class RelightingTab(QWidget):
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
-        toolbar = QHBoxLayout()
-        toolbar.setContentsMargins(10, 6, 10, 6)
-        self.b_files = QPushButton("Open EXRs")
-        self.b_folder = QPushButton("Open folder")
-        self.title = QLabel("Relighting · UniRelight (experimental)")
-        toolbar.addWidget(self.b_files)
-        toolbar.addWidget(self.b_folder)
-        toolbar.addStretch()
-        toolbar.addWidget(self.title)
-        toolbar.addStretch()
-        self.b_download = QPushButton("Download dependencies")
-        self.b_download.setIcon(theme.icon("update", size=16))
-        toolbar.addWidget(self.b_download)
-        root.addLayout(toolbar)
+        self.src = SourceBar("Install the optional UniRelight runtime and model weights inside WSL")
+        self.b_files, self.b_folder, self.b_download = self.src.b_files, self.src.b_folder, self.src.b_download
+        self.space, self.title = self.src.cb_space, self.src.lbl_title
+        self.exposure = ExposureBar("Exposure before the model — UniRelight sees a tone-mapped LDR image")
+        root.addWidget(self.src)
         panel = QWidget()
         panel.setObjectName("sideInner")
         layout = QVBoxLayout(panel)
@@ -57,13 +49,8 @@ class RelightingTab(QWidget):
 
         s = Section("Source")
         self.info = s.note("Select 1–57 EXRs from one shot.")
-        self.space = Combo()
-        self.space.addItems(list(INPUT_SPACES))
-        self.space.setCurrentText("ACEScg (AP1)")
-        self.exposure = Num(-10, 10, 0., .1, 1)
-        s.row("Input", self.space)
-        s.row("Exposure", self.exposure)
-        s.note("Model input is tone-mapped to LDR; source EXR remains unchanged.")
+        s.note("Layer, Input and Exposure are in the top bar, like in DLSS 5. "
+               "The model sees a tone-mapped LDR image; the source EXR stays unchanged.")
         controls.addWidget(s)
 
         s = Section("Lighting")
@@ -116,46 +103,41 @@ class RelightingTab(QWidget):
         s.lay.addWidget(self.log)
         layout.addWidget(s)
         layout.addStretch()
-        scroll = QScrollArea()
+        scroll = self.side = QScrollArea()
         scroll.setObjectName("side")
         scroll.setWidgetResizable(True)
         scroll.setWidget(panel)
-        scroll.setMinimumWidth(340)
+        scroll.setMinimumWidth(320)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        viewcol = QWidget()
+        vc = QVBoxLayout(viewcol)
+        vc.setContentsMargins(0, 0, 0, 0)
+        vc.setSpacing(0)
+        vc.addWidget(self.exposure)
+        vc.addWidget(self.viewer, 1)
         split = QSplitter()
-        split.addWidget(self.viewer)
+        split.setHandleWidth(1)
+        split.addWidget(viewcol)
         split.addWidget(scroll)
         split.setStretchFactor(0, 1)
-        split.setSizes([1100, 360])
+        split.setSizes([1200, 340])
         root.addWidget(split, 1)
 
-        row = QHBoxLayout()
-        row.setContentsMargins(10, 6, 10, 6)
-        self.status = QLabel("Ready")
-        self.bar = QProgressBar()
-        self.bar.setRange(0, 100)
-        self.bar.setFixedWidth(130)
-        self.bar.hide()
-        self.nav = QLabel("0 / 0")
-        self.slider = QSlider(Qt.Orientation.Horizontal)
-        self.slider.setRange(0, 0)
-        self.slider.setFixedWidth(160)
+        tb = self.transport = TransportBar("Run UniRelight on the current frame (real inference, temporary output)")
+        self.status, self.bar, self.nav, self.slider = tb.lbl_status, tb.bar, tb.lbl_nav, tb.slider
+        self.preview, self.run, self.cancel = tb.b_preview, tb.b_run, tb.b_cancel
         self.pass_combo = Combo()
         self.pass_combo.addItems(["Relighting", "Albedo"])
-        self.preview = QPushButton("Preview frame")
-        self.run = QPushButton("Process sequence")
-        self.run.setObjectName("primary")
-        self.cancel = QPushButton("Cancel")
-        self.cancel.setObjectName("danger")
-        self.cancel.hide()
-        for w in (self.status, self.bar, self.nav, self.slider, self.pass_combo, self.preview, self.run, self.cancel):
-            row.addWidget(w, 1 if w is self.status else 0)
-        root.addLayout(row)
+        tb.add_extra(DD("View:", self.pass_combo))
+        tb.b_prev.clicked.connect(lambda: self.step(-1))
+        tb.b_next.clicked.connect(lambda: self.step(1))
+        root.addWidget(tb)
         self.b_files.clicked.connect(self.open_files)
         self.b_folder.clicked.connect(self.open_folder)
         self.slider.valueChanged.connect(self.show_frame)
         self.pass_combo.currentIndexChanged.connect(self.show_frame)
         self.space.currentIndexChanged.connect(self.show_frame)
+        self.src.cb_layer.currentIndexChanged.connect(self.show_frame)
         self.exposure.valueChanged.connect(self.show_frame)
         self.preview.clicked.connect(lambda: self.process(True))
         self.run.clicked.connect(lambda: self.process(False))
@@ -195,12 +177,25 @@ class RelightingTab(QWidget):
             self.preview_work = None
         self.slider.blockSignals(True)
         self.slider.setRange(0, max(0, len(files)-1))
+        self.slider.setEnabled(len(files) > 1)
         self.slider.setValue(0)
         self.slider.blockSignals(False)
         self.info.setText(f"{len(files)} source frame(s)" if files else "Select 1–57 EXRs from one shot.")
+        layers, beauty = [], None
+        if files:
+            try:
+                img = exr_io.read_exr(files[0])
+                layers, beauty = list(img.layers), exr_io.guess_beauty(img)
+            except Exception as e:  # noqa: BLE001
+                self.status.setText(str(e))
+        self.src.set_layers(layers, beauty)
         self.preview.setEnabled(bool(files))
         self.run.setEnabled(0 < len(files) <= relight.MAX_FRAMES)
         self.show_frame()
+
+    def step(self, d):
+        if self.files:
+            self.slider.setValue(max(0, min(len(self.files) - 1, self.slider.value() + d)))
 
     def vt(self):
         return ViewTransform(self.space.currentText(), self.exposure.value())
@@ -208,12 +203,13 @@ class RelightingTab(QWidget):
     def show_frame(self, *_):
         i = self.slider.value()
         self.nav.setText(f"{i+1 if self.files else 0} / {len(self.files)}")
+        self.title.setText(self.files[i].name if self.files else "")
         if not self.files:
             self.viewer.set_images(None, None)
             return
         try:
             vt = self.vt()
-            source = pipeline.load_frame(self.files[i], None, vt)
+            source = pipeline.load_frame(self.files[i], self.src.layer(), vt)
             result = next((p for src, p in self.results if src == self.files[i]), None)
             b = None
             if result:
@@ -256,7 +252,7 @@ class RelightingTab(QWidget):
         self.worker.start()
 
     def progress(self, p, message):
-        self.bar.setValue(int(p*100))
+        self.bar.setValue(int(p*1000))
         self.status.setText(message)
         self.viewer.set_busy(message)
 
@@ -348,7 +344,7 @@ class RelightingTab(QWidget):
                 self.preview_work.cleanup()
             self.preview_work = tempfile.TemporaryDirectory(prefix="nlf_rel_preview_")
             out = Path(self.preview_work.name)
-        hdr, vt = Path(self.hdr.text().strip()), self.vt()
+        hdr, vt, layer = Path(self.hdr.text().strip()), self.vt(), self.src.layer()
         seed, steps = self.seed.value(), self.steps.value()
         def done(paths):
             self.results = list(zip(files, paths))
@@ -356,7 +352,7 @@ class RelightingTab(QWidget):
             self.status.setText(f"Done · {len(paths)} EXR")
             self.show_frame()
         self.start(lambda log, progress, cancel: relight.process(
-            files, hdr, out, vt, runtime, seed, steps, log, progress, cancel), done)
+            files, hdr, out, vt, runtime, seed, steps, log, progress, cancel, layer=layer), done)
 
     def settings(self):
         return dict(repo=self.repo.text(), python=self.python.text(), distro=self.distro.text(),
