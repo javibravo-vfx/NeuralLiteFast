@@ -174,8 +174,9 @@ setlocal
 set "APP={app}"
 set "NEW={new}"
 :wait
+rem ping instead of timeout: timeout needs a console and this script runs detached
 tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul
-if not errorlevel 1 (timeout /t 1 /nobreak >nul & goto wait)
+if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto wait)
 if exist "%APP%\_internal.old" rmdir /s /q "%APP%\_internal.old"
 if exist "%APP%\_internal" move "%APP%\_internal" "%APP%\_internal.old" >nul
 if exist "%APP%\{exe}" move /y "%APP%\{exe}" "%APP%\{exe}.old" >nul
@@ -207,7 +208,20 @@ def stage_and_restart(zip_path: Path) -> None:
                       encoding="mbcs" if sys.platform == "win32" else "utf-8")
     flags = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED | NEW_GROUP | NO_WINDOW
     subprocess.Popen(["cmd.exe", "/c", str(script)], creationflags=flags, close_fds=True,
-                     cwd=tempfile.gettempdir())
+                     cwd=tempfile.gettempdir(), env=clean_env())
+
+
+def clean_env() -> dict:
+    """Environment for relaunching the app from inside itself.
+
+    PyInstaller's bootloader leaves _PYI_* / _MEIPASS2 variables pointing at this
+    process's _internal folder. A relaunched exe that inherits them looks for its
+    runtime there — but the swap just moved that folder away, so the new version
+    closed right after opening. Reset them so the new exe starts clean."""
+    env = {k: v for k, v in os.environ.items()
+           if not (k.upper().startswith("_PYI_") or k.upper().startswith("_MEIPASS"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
 
 
 def cleanup() -> None:
