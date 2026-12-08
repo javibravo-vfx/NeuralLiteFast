@@ -32,6 +32,23 @@ def app_dir() -> Path:
 
 SETTINGS_FILE = app_dir() / "settings.json"
 
+
+def _arrow_dir() -> str:
+    """Write small SVG arrows used by the stylesheet (spin boxes / combos)."""
+    import tempfile
+    d = Path(tempfile.gettempdir()) / "neurallitefast_ui"
+    d.mkdir(exist_ok=True)
+    arrows = {
+        "up": "M1 6 L5 2 L9 6", "down": "M1 2 L5 6 L9 2",
+    }
+    for name, path in arrows.items():
+        for state, color in (("", "#b8b8c2"), ("_hover", "#ffc400"), ("_off", "#55555e")):
+            (d / f"{name}{state}.svg").write_text(
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="8" viewBox="0 0 10 8">'
+                f'<path d="{path}" fill="none" stroke="{color}" stroke-width="1.6" '
+                f'stroke-linecap="round" stroke-linejoin="round"/></svg>', encoding="utf-8")
+    return d.as_posix()
+
 STYLE_SHEET = """
 * { font-family: 'Segoe UI', 'Inter', sans-serif; font-size: 9pt; color: #d8d8de; }
 QMainWindow, QWidget { background: #1c1c20; }
@@ -51,6 +68,35 @@ QProgressBar::chunk { background: #ffc400; border-radius: 3px; }
 QSlider::groove:horizontal { height: 4px; background: #34343c; border-radius: 2px; }
 QSlider::handle:horizontal { width: 12px; margin: -5px 0; background: #ffc400; border-radius: 6px; }
 QScrollArea { border: none; }
+QAbstractSpinBox { padding-right: 20px; min-height: 20px; }
+QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
+  subcontrol-origin: border; width: 18px; border: none; border-left: 1px solid #34343c; background: #2c2c33; }
+QAbstractSpinBox::up-button { subcontrol-position: top right; border-top-right-radius: 4px; }
+QAbstractSpinBox::down-button { subcontrol-position: bottom right; border-bottom-right-radius: 4px;
+  border-top: 1px solid #34343c; }
+QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover { background: #3a3a43; }
+QAbstractSpinBox::up-button:pressed, QAbstractSpinBox::down-button:pressed { background: #4a3d00; }
+QAbstractSpinBox::up-arrow { image: url(@ARROWS@/up.svg); width: 10px; height: 8px; }
+QAbstractSpinBox::up-arrow:hover { image: url(@ARROWS@/up_hover.svg); }
+QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off { image: url(@ARROWS@/up_off.svg); }
+QAbstractSpinBox::down-arrow { image: url(@ARROWS@/down.svg); width: 10px; height: 8px; }
+QAbstractSpinBox::down-arrow:hover { image: url(@ARROWS@/down_hover.svg); }
+QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off { image: url(@ARROWS@/down_off.svg); }
+QAbstractSpinBox:disabled { color: #66666e; }
+QComboBox { padding-right: 20px; min-height: 20px; }
+QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 18px;
+  border: none; border-left: 1px solid #34343c; }
+QComboBox::down-arrow { image: url(@ARROWS@/down.svg); width: 10px; height: 8px; }
+QComboBox::down-arrow:hover { image: url(@ARROWS@/down_hover.svg); }
+QComboBox QAbstractItemView { background: #26262c; border: 1px solid #3a3a43; selection-background-color: #4a3d00; }
+QPushButton#reset { color: #ff9f43; }
+QScrollBar:vertical { background: transparent; width: 10px; margin: 0; }
+QScrollBar::handle:vertical { background: #3a3a43; border-radius: 4px; min-height: 30px; margin: 2px; }
+QScrollBar::handle:vertical:hover { background: #4a4a54; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QScrollBar:horizontal { background: transparent; height: 10px; }
+QScrollBar::handle:horizontal { background: #3a3a43; border-radius: 4px; min-width: 30px; margin: 2px; }
 QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid #4a4a54; border-radius: 3px; background: #26262c; }
 QCheckBox::indicator:checked { background: #ffc400; border-color: #ffc400; }
 QLabel#hint { color: #8a8a94; }
@@ -284,6 +330,9 @@ class MainWindow(QMainWindow):
         f.addRow("", self.btn_probe)
         f.addRow(self.lbl_engine)
         rv.addWidget(g)
+        self.btn_reset = QPushButton("Reset all settings to defaults")
+        self.btn_reset.setObjectName("reset")
+        rv.addWidget(self.btn_reset)
         rv.addStretch(1)
 
         scroll = QScrollArea()
@@ -378,6 +427,7 @@ class MainWindow(QMainWindow):
         self.btn_exe.clicked.connect(self.pick_exe)
         self.ed_exe.editingFinished.connect(self._update_engine_status)
         self.btn_probe.clicked.connect(self.probe)
+        self.btn_reset.clicked.connect(self.reset_defaults)
         self.btn_run.clicked.connect(self.run_batch)
         self.btn_cancel.clicked.connect(self.cancel)
         self.btn_log.toggled.connect(self.log.setVisible)
@@ -414,16 +464,40 @@ class MainWindow(QMainWindow):
                 return str(c)
         return ""
 
+    @staticmethod
+    def _set_combo(cb: QComboBox, value, default: str):
+        i = cb.findText(str(value)) if value is not None else -1
+        cb.setCurrentIndex(i if i >= 0 else max(0, cb.findText(default)))
+
     def _load_settings(self):
         s = {}
         try:
             s = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             pass
+        self._apply_settings(s)
+        if "geometry" in s:
+            try:
+                self.restoreGeometry(bytes.fromhex(s["geometry"]))
+            except ValueError:
+                pass
+
+    def reset_defaults(self):
+        r = QMessageBox.question(
+            self, APP_NAME,
+            "Reset all settings (color, DLSS 5, apply and output options) to their defaults?\n\n"
+            "The engine path and the output folder are kept.")
+        if r != QMessageBox.StandardButton.Yes:
+            return
+        self._apply_settings({"exe": self.ed_exe.text().strip(), "last_dir": self.last_dir})
+        self._save_settings()
+        self.lbl_status.setText("Settings reset to defaults")
+
+    def _apply_settings(self, s: dict):
         self.ed_exe.setText(s.get("exe") or self._default_exe())
-        self.cb_space.setCurrentText(s.get("space", "ACEScg (AP1)"))
+        self._set_combo(self.cb_space, s.get("space"), "ACEScg (AP1)")
         self.sp_exp.setValue(s.get("exposure", 0.0))
-        self.cb_tone.setCurrentText(s.get("tone", TONE_MODES[0]))
+        self._set_combo(self.cb_tone, s.get("tone"), TONE_MODES[0])
         self.sp_knee.setValue(s.get("knee", 0.75))
         nr = s.get("nr", {})
         d = NRParams(**{k: v for k, v in nr.items() if k in NRParams.__dataclass_fields__})
@@ -442,20 +516,16 @@ class MainWindow(QMainWindow):
         self.chk_spoof.setChecked(d.arch_spoof)
         self.sp_passes.setValue(d.passes)
         self.ed_extra.setText(d.extra_args)
-        self.cb_apply.setCurrentText(s.get("apply", pipeline.APPLY_MODES[0]))
+        self._set_combo(self.cb_apply, s.get("apply"), pipeline.APPLY_MODES[0])
         self.ed_suffix.setText(s.get("suffix", "_nr"))
         self.chk_keep.setChecked(s.get("keep", True))
         self.chk_orig.setChecked(s.get("orig", False))
         self.chk_half.setChecked(s.get("half", True))
-        self.cb_comp.setCurrentText(s.get("compression", "ZIP"))
+        self._set_combo(self.cb_comp, s.get("compression"), "ZIP")
         self.chk_perframe.setChecked(s.get("per_frame", False))
         self.chk_auto.setChecked(s.get("auto_preview", False))
+        self.sl_mix.setValue(int(s.get("mix", 100)))
         self.last_dir = s.get("last_dir", "")
-        if "geometry" in s:
-            try:
-                self.restoreGeometry(bytes.fromhex(s["geometry"]))
-            except ValueError:
-                pass
 
     def _save_settings(self):
         s = {
@@ -466,6 +536,7 @@ class MainWindow(QMainWindow):
             "keep": self.chk_keep.isChecked(), "orig": self.chk_orig.isChecked(),
             "half": self.chk_half.isChecked(), "compression": self.cb_comp.currentText(),
             "per_frame": self.chk_perframe.isChecked(), "auto_preview": self.chk_auto.isChecked(),
+            "mix": self.sl_mix.value(),
             "last_dir": self.last_dir, "geometry": bytes(self.saveGeometry()).hex(),
         }
         try:
@@ -720,7 +791,7 @@ def main():
     os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
-    app.setStyleSheet(STYLE_SHEET)
+    app.setStyleSheet(STYLE_SHEET.replace("@ARROWS@", _arrow_dir()))
     w = MainWindow()
     w.show()
     if len(sys.argv) > 1:
