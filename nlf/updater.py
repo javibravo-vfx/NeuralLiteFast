@@ -53,15 +53,22 @@ class Offer:
 
 
 def parse_ver(s: str):
+    """(major, minor, patch, pre) — a final release sorts after its betas:
+    0.3.0-beta.2 < 0.3.0 < 0.3.1."""
     s = s.strip().lstrip("vV")
-    core = re.split(r"[-+]", s)[0]
+    core, _, pre = re.split(r"\+", s)[0].partition("-")
     try:
         p = [int(x) for x in core.split(".")]
     except ValueError:
         return None
     if len(p) == 2:
         p.append(0)
-    return tuple(p) if len(p) == 3 else None
+    if len(p) != 3:
+        return None
+    if not pre:
+        return (*p, 1, 0)
+    m = re.search(r"(\d+)$", pre)
+    return (*p, 0, int(m.group(1)) if m else 0)
 
 
 def is_frozen() -> bool:
