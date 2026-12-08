@@ -61,16 +61,17 @@ jobs:
           $ok = $false
           for ($i = 0; $i -lt 90; $i++) {
             Start-Sleep 1
-            if ((Test-Path "$app\update.log") -and (Select-String -Path "$app\update.log" -Pattern "Started" -Quiet)) { $ok = $true; break }
+            if (Select-String -Path "$app\update*.log" -Pattern "Started" -Quiet -ErrorAction SilentlyContinue) { $ok = $true; break }
           }
           Write-Host "old process exited: $($p.HasExited)"
-          if (Test-Path "$app\update.log") { Get-Content "$app\update.log" | Write-Host }
           if (-not $ok) { throw "the swap script never finished" }
           Start-Sleep 10
           $running = Get-Process NeuralLiteFast -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" }
           Write-Host "relaunched and alive after 10 s: $([bool]$running)"
           Get-ChildItem "$app\*.log" | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_ | Write-Host }
-          if (-not (Select-String -Path "$app\update.log" -Pattern "RESULT ok" -Quiet)) { throw "update was rolled back" }
+          # the relaunched app renames update.log to update.last.log once it has read it
+          if (-not (Select-String -Path "$app\update*.log" -Pattern "RESULT ok" -Quiet)) { throw "update was rolled back" }
+          if (Test-Path "$app\crash.log") { throw "the new version crashed" }
           if (-not $running) { throw "the new version did not stay open" }
           if ((Get-Content "$app\engine\dlss5\keep.txt") -ne "mine") { throw "engine folder was touched" }
           $running | Stop-Process -Force

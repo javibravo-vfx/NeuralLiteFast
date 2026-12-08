@@ -178,6 +178,7 @@ echo [%date% %time%] Update to v{ver}: waiting for the app to close - PID {pid} 
 if exist "%APP%\_internal.old" rmdir /s /q "%APP%\_internal.old"
 rem Wait by trying to move _internal: Windows refuses while the old app still has
 rem files open there. tasklist piped to find hangs forever in a detached script.
+ping -n 3 127.0.0.1 >nul
 set /a n=0
 :wait
 if not exist "%APP%\_internal" goto closed
