@@ -1,7 +1,7 @@
 name: build
 on:
   push:
-    branches: [main]
+    branches: [main, feature/relighting]
     tags: ["v*"]
   workflow_dispatch:
 permissions:
@@ -22,6 +22,7 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
       - run: pip install -r requirements.txt pyinstaller
       - run: python tests/test_core.py
+      - run: python tests/test_relight.py
       - run: pyinstaller --noconfirm --clean --windowed --name NeuralLiteFast --icon assets/NeuralLiteFast.ico --add-data "assets;assets" app.py
       - shell: pwsh
         run: |
@@ -38,8 +39,10 @@ jobs:
         with:
           tag_name: v${{ steps.ver.outputs.version }}
           name: Neural Lite Fast v${{ steps.ver.outputs.version }}
+          prerelease: ${{ contains(steps.ver.outputs.version, '-beta') }}
           target_commitish: ${{ github.sha }}
           files: NeuralLiteFast-*-win64.zip
           body: |
             Extract the zip (it contains the NeuralLiteFast folder) and put video2dlssnr.exe + nvngx_dlssnr.dll (Ada-patched for RTX 40) in engine\.
-            NVIDIA driver 616.56+. See README.
+            NVIDIA driver 616.56+ for DLSS 5. See README.
+            Relighting beta: optional external UniRelight setup, research/evaluation only. No model weights or WSL runtime included.

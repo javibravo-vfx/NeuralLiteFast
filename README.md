@@ -86,3 +86,59 @@ python tests/test_core.py
 
 They use `tests/fake_engine.py`, which mimics the same CLI, to check the color round trip,
 file naming, layers and mix.
+
+## Relighting · experimental beta
+
+Neural Lite Fast now has separate **DLSS 5** and **Relighting** tabs. The existing
+DLSS runtime and updater remain independent. Relighting invokes NVIDIA's
+[UniRelight](https://github.com/nv-tlabs/UniRelight) in a separate subprocess;
+neither PyTorch nor the model weights are shipped with the Windows ZIP.
+
+**Research / non-commercial evaluation only**: UniRelight's
+[NVIDIA OneWay Noncommercial License](https://github.com/nv-tlabs/UniRelight/blob/main/LICENSE)
+does not allow commercial use. Do not use this model on client productions.
+
+### One-time setup (Windows)
+
+Install WSL2 with Ubuntu, ensure the NVIDIA Windows driver exposes CUDA to WSL
+(check `nvidia-smi` in Ubuntu), and install Conda within WSL. Follow the upstream
+[installation instructions](https://github.com/nv-tlabs/UniRelight#installation).
+This adapter was written against upstream revision
+`27d86df8e45d3ded6a6bab074edc83410cdf50b3` (checkout that revision for reproducibility).
+The official setup includes CUDA, PyTorch, Transformer Engine, Apex and nvdiffrast.
+This is not a native Windows model installer.
+
+In the app, open **Relighting** and enter the Linux absolute paths to the checkout
+and its Conda Python, e.g. `/home/user/UniRelight` and
+`/home/user/miniconda3/envs/cosmos-predict1/bin/python` (replace user/path to match your setup).
+Confirm the non-commercial research restriction. Authenticate in the WSL Conda
+environment using the upstream Hugging Face instructions if needed, then use
+**Download weights** and **Test runtime**. The first download is large and separate
+from the portable app. A runtime test only checks imports, CUDA and checkpoint presence.
+
+### Workflow
+
+1. Open or drop EXRs from one continuous shot. Select the source color space and exposure.
+2. Load an equirectangular Radiance `.hdr` environment map.
+3. Use **Preview frame** to run the model on the frame at the slider position.
+4. **Process sequence** processes 1 to 57 frames in one inference. The published
+   video tokenizer requires a 57-frame clip, padding shorter selections at the tail.
+   A single still takes the image tokenizer path. Long shots need to be split;
+   coherence between separate clips is not guaranteed.
+5. Compare the original and relit image or albedo in the A/B viewer.
+   Output EXRs are named `*_relight.####.exr` and never overwrite inputs or existing
+   results. They retain original image channels, data/display windows and selected
+   safe metadata and add generated `relight.R/G/B` and
+   `relight_albedo.R/G/B` float layers.
+
+The model works in LDR at 848×480. The adapter preserves aspect ratio and maps
+results back to source dimensions. Generated layers are approximate linear RGB
+in the selected input gamut, not recovered physical HDR or full-resolution AI
+detail. Original source channels remain untouched. Multipart EXRs are rejected.
+GPU inference, memory requirements on a 24 GB RTX 4090, and WSL compatibility
+require real-machine validation. The CPU tests use a fake model-output contract
+and validate EXR I/O only; they do not demonstrate model image quality.
+
+```
+python tests/test_relight.py
+```
