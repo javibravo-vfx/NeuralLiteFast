@@ -37,8 +37,8 @@ jobs:
             $p = [System.Diagnostics.Process]::Start($psi)
             Start-Sleep 10
             $alive = -not $p.HasExited
-            if ($alive) { $p.Kill() } else { "exit code $($p.ExitCode)" }
-            "$label -> alive after 10 s: $alive"
+            if ($alive) { $p.Kill() } else { Write-Host "exit code $($p.ExitCode)" }
+            Write-Host "$label -> alive after 10 s: $alive"
             return $alive
           }
           $clean = Try-Start "clean env" @{}
