@@ -582,13 +582,24 @@ class MainWindow(QMainWindow):
             updater.stage_and_restart(z, o.version)
             return True
 
-        def done(_):
-            # Exit hard: the swap script waits for this PID, and a lingering thread
-            # must never keep the old process (and its files) alive.
-            self._save_settings()
-            os._exit(0)
+        self._start(Worker(fn), self._exit_for_update)
 
-        self._start(Worker(fn), done)
+    def _exit_for_update(self, _=None):
+        # Exit hard: the swap script waits for this PID, and a lingering thread
+        # must never keep the old process (and its files) alive.
+        self._save_settings()
+        os._exit(0)
+
+    def _selftest_update(self, zip_path: str):
+        """CI only (NLF_SELFTEST_UPDATE=<zip>): install a local zip through the same
+        staging, exit and swap path as a real update."""
+        import shutil
+        work = updater.app_dir() / "_update"
+        work.mkdir(exist_ok=True)
+        z = work / "update.zip"
+        shutil.copy(zip_path, z)
+        self._start(Worker(lambda log, progress, cancel: updater.stage_and_restart(z, "selftest")),
+                    self._exit_for_update)
 
     # ============================================================== files
     def dragEnterEvent(self, e):
@@ -954,6 +965,8 @@ def main():
             w, APP_NAME, "The last update could not be installed"
             + (" and the previous version was restored." if upd[0] == "rollback" else ".")
             + "\n\nDetails are in update.last.log in the app folder:\n\n" + upd[1][-1500:]))
+    if updater.is_frozen() and os.environ.get("NLF_SELFTEST_UPDATE"):
+        QTimer.singleShot(1500, lambda: w._selftest_update(os.environ.pop("NLF_SELFTEST_UPDATE")))
     if len(sys.argv) > 1:
         w.set_files(exr_io.collect_exrs(sys.argv[1:]))
     sys.exit(app.exec())

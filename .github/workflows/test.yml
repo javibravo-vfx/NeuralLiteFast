@@ -46,3 +46,31 @@ jobs:
           $reset = Try-Start "inherited + PYINSTALLER_RESET_ENVIRONMENT" @{ "_PYI_APPLICATION_HOME_DIR" = "$PWD\dist\gone\_internal"; "_PYI_PARENT_PROCESS_LEVEL" = "1"; "PYINSTALLER_RESET_ENVIRONMENT" = "1" }
           Get-ChildItem dist\NeuralLiteFast\*.log -ErrorAction SilentlyContinue | Get-Content
           if (-not $clean) { throw "the exe does not stay open" }
+      - name: In-app update end to end (stage, exit, swap, relaunch)
+        shell: pwsh
+        run: |
+          $app = "C:\t\Neural Lite Fast"
+          New-Item -ItemType Directory -Force "C:\t" | Out-Null
+          Copy-Item -Recurse dist\NeuralLiteFast $app
+          New-Item -ItemType Directory -Force "$app\engine\dlss5" | Out-Null
+          Set-Content "$app\engine\dlss5\keep.txt" "mine"
+          Compress-Archive -Path dist\NeuralLiteFast -DestinationPath C:\t\new.zip
+          $env:NLF_SELFTEST_UPDATE = "C:\t\new.zip"
+          $p = Start-Process "$app\NeuralLiteFast.exe" -PassThru
+          Remove-Item Env:NLF_SELFTEST_UPDATE
+          $ok = $false
+          for ($i = 0; $i -lt 90; $i++) {
+            Start-Sleep 1
+            if ((Test-Path "$app\update.log") -and (Select-String -Path "$app\update.log" -Pattern "Started" -Quiet)) { $ok = $true; break }
+          }
+          Write-Host "old process exited: $($p.HasExited)"
+          if (Test-Path "$app\update.log") { Get-Content "$app\update.log" | Write-Host }
+          if (-not $ok) { throw "the swap script never finished" }
+          Start-Sleep 10
+          $running = Get-Process NeuralLiteFast -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" }
+          Write-Host "relaunched and alive after 10 s: $([bool]$running)"
+          Get-ChildItem "$app\*.log" | ForEach-Object { Write-Host "--- $($_.Name)"; Get-Content $_ | Write-Host }
+          if (-not (Select-String -Path "$app\update.log" -Pattern "RESULT ok" -Quiet)) { throw "update was rolled back" }
+          if (-not $running) { throw "the new version did not stay open" }
+          if ((Get-Content "$app\engine\dlss5\keep.txt") -ne "mine") { throw "engine folder was touched" }
+          $running | Stop-Process -Force
