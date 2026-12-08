@@ -22,7 +22,7 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
       - run: pip install -r requirements.txt pyinstaller
       - run: python tests/test_core.py
-      - run: pyinstaller --noconfirm --clean --windowed --name NeuralLiteFast app.py
+      - run: pyinstaller --noconfirm --clean --windowed --name NeuralLiteFast --icon assets/NeuralLiteFast.ico --add-data "assets;assets" app.py
       - shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist\NeuralLiteFast\engine | Out-Null

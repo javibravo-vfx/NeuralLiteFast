@@ -41,11 +41,13 @@ installs the dependencies. `build.bat` builds the portable exe locally (PyInstal
 ## Usage
 
 1. Drop a folder or EXR files on the window (or use *Open folder*).
-2. Pick the **beauty layer** and the **input space** (ACEScg for ACES renders).
+2. Pick the **Layer** (beauty) and the **Input** space in the top bar (ACEScg for ACES renders).
 3. Adjust **exposure** so the image looks right in the viewer: DLSS 5 works on what it sees,
    like a game's final frame.
 4. **P** = preview the current frame. A/B wipe: drag the line or right-click.
-   Wheel = zoom, drag = pan, double-click or **F** = fit, **1** = 100%, ← → = frames.
+   Wheel = zoom, drag = pan, double-click or **F** = fit, **1** = 100%, ← → = frames,
+   **Tab** = side panel, **F11** = fullscreen. Numbers in the panel are dragged left/right
+   (Shift = fine, Ctrl = coarse); click to type.
 5. Tweak the DLSS 5 parameters (style, intensity, structure, tone, detail, color, skin,
    auto mask, passes) and press **P** again.
 6. **Process sequence**. By default the whole sequence runs in a single engine session. If
@@ -59,10 +61,22 @@ installs the dependencies. `build.bat` builds the portable exe locally (PyInstal
 - No upscaling (1:1).
 - For client work, keep in mind the runtime is leaked, modified NVIDIA code.
 
+## Updates
+
+The gear menu (⚙) checks GitHub for a newer release (also on startup, optional) and installs it:
+it downloads the zip, verifies size and SHA-256, closes the app, swaps the program files and
+opens the new version. Your `engine\` folder and `settings.json` are never touched; if the copy
+fails it rolls back. The same menu has **Reset all settings to defaults**.
+
 ## Releases
 
 GitHub Actions builds the exe on every push to `main` and publishes the release
 `v<version>` taken from `nlf/__init__.py`. To ship a new version, bump `__version__` and push.
+
+## Credits
+
+- Inter font (SIL Open Font License 1.1) — `assets/fonts/`.
+- Look shared with Photo Lite Fast and 3D Lite Fast.
 
 ## Tests
 

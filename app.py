@@ -9,19 +9,20 @@ import traceback
 from dataclasses import asdict
 from pathlib import Path
 
-from PySide6.QtCore import QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtCore import QThread, QTimer, Qt, QUrl, Signal
+from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
-    QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit,
-    QProgressBar, QPushButton, QScrollArea, QSlider, QSpinBox, QSplitter, QToolButton,
-    QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
+    QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider,
+    QSplitter, QVBoxLayout, QWidget,
 )
 
-from nlf import APP_NAME, __version__, exr_io, pipeline
+from nlf import APP_NAME, __version__, exr_io, pipeline, theme, updater
 from nlf.color import INPUT_SPACES, TONE_MODES, ViewTransform
 from nlf.engine import STYLES, EngineError, NRParams, Video2DlssnrEngine
+from nlf.theme import C
 from nlf.viewer import ABViewer
+from nlf.widgets import DD, INum, Num, Combo, Section, Seg, ib, pill
 
 
 def app_dir() -> Path:
@@ -31,77 +32,8 @@ def app_dir() -> Path:
 
 
 SETTINGS_FILE = app_dir() / "settings.json"
-
-
-def _arrow_dir() -> str:
-    """Write small SVG arrows used by the stylesheet (spin boxes / combos)."""
-    import tempfile
-    d = Path(tempfile.gettempdir()) / "neurallitefast_ui"
-    d.mkdir(exist_ok=True)
-    arrows = {
-        "up": "M1 6 L5 2 L9 6", "down": "M1 2 L5 6 L9 2",
-    }
-    for name, path in arrows.items():
-        for state, color in (("", "#b8b8c2"), ("_hover", "#ffc400"), ("_off", "#55555e")):
-            (d / f"{name}{state}.svg").write_text(
-                f'<svg xmlns="http://www.w3.org/2000/svg" width="10" height="8" viewBox="0 0 10 8">'
-                f'<path d="{path}" fill="none" stroke="{color}" stroke-width="1.6" '
-                f'stroke-linecap="round" stroke-linejoin="round"/></svg>', encoding="utf-8")
-    return d.as_posix()
-
-STYLE_SHEET = """
-* { font-family: 'Segoe UI', 'Inter', sans-serif; font-size: 9pt; color: #d8d8de; }
-QMainWindow, QWidget { background: #1c1c20; }
-QGroupBox { border: 1px solid #2e2e35; border-radius: 6px; margin-top: 14px; padding: 8px 6px 6px 6px; }
-QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #ffc400; font-weight: 600; }
-QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QListWidget {
-  background: #26262c; border: 1px solid #34343c; border-radius: 4px; padding: 3px; selection-background-color: #5a4a00; }
-QListWidget::item:selected { background: #4a3d00; color: #fff; }
-QPushButton, QToolButton { background: #2c2c33; border: 1px solid #3a3a43; border-radius: 4px; padding: 5px 10px; }
-QPushButton:hover, QToolButton:hover { background: #36363e; }
-QPushButton:disabled { color: #66666e; }
-QPushButton#primary { background: #ffc400; color: #111; font-weight: 700; border: none; }
-QPushButton#primary:hover { background: #ffd23f; }
-QPushButton#primary:disabled { background: #5a4a10; color: #222; }
-QProgressBar { background: #26262c; border: 1px solid #34343c; border-radius: 4px; text-align: center; height: 16px; }
-QProgressBar::chunk { background: #ffc400; border-radius: 3px; }
-QSlider::groove:horizontal { height: 4px; background: #34343c; border-radius: 2px; }
-QSlider::handle:horizontal { width: 12px; margin: -5px 0; background: #ffc400; border-radius: 6px; }
-QScrollArea { border: none; }
-QAbstractSpinBox { padding-right: 20px; min-height: 20px; }
-QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {
-  subcontrol-origin: border; width: 18px; border: none; border-left: 1px solid #34343c; background: #2c2c33; }
-QAbstractSpinBox::up-button { subcontrol-position: top right; border-top-right-radius: 4px; }
-QAbstractSpinBox::down-button { subcontrol-position: bottom right; border-bottom-right-radius: 4px;
-  border-top: 1px solid #34343c; }
-QAbstractSpinBox::up-button:hover, QAbstractSpinBox::down-button:hover { background: #3a3a43; }
-QAbstractSpinBox::up-button:pressed, QAbstractSpinBox::down-button:pressed { background: #4a3d00; }
-QAbstractSpinBox::up-arrow { image: url(@ARROWS@/up.svg); width: 10px; height: 8px; }
-QAbstractSpinBox::up-arrow:hover { image: url(@ARROWS@/up_hover.svg); }
-QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off { image: url(@ARROWS@/up_off.svg); }
-QAbstractSpinBox::down-arrow { image: url(@ARROWS@/down.svg); width: 10px; height: 8px; }
-QAbstractSpinBox::down-arrow:hover { image: url(@ARROWS@/down_hover.svg); }
-QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off { image: url(@ARROWS@/down_off.svg); }
-QAbstractSpinBox:disabled { color: #66666e; }
-QComboBox { padding-right: 20px; min-height: 20px; }
-QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: top right; width: 18px;
-  border: none; border-left: 1px solid #34343c; }
-QComboBox::down-arrow { image: url(@ARROWS@/down.svg); width: 10px; height: 8px; }
-QComboBox::down-arrow:hover { image: url(@ARROWS@/down_hover.svg); }
-QComboBox QAbstractItemView { background: #26262c; border: 1px solid #3a3a43; selection-background-color: #4a3d00; }
-QPushButton#reset { color: #ff9f43; }
-QScrollBar:vertical { background: transparent; width: 10px; margin: 0; }
-QScrollBar::handle:vertical { background: #3a3a43; border-radius: 4px; min-height: 30px; margin: 2px; }
-QScrollBar::handle:vertical:hover { background: #4a4a54; }
-QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
-QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
-QScrollBar:horizontal { background: transparent; height: 10px; }
-QScrollBar::handle:horizontal { background: #3a3a43; border-radius: 4px; min-width: 30px; margin: 2px; }
-QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid #4a4a54; border-radius: 3px; background: #26262c; }
-QCheckBox::indicator:checked { background: #ffc400; border-color: #ffc400; }
-QLabel#hint { color: #8a8a94; }
-QLabel#stale { color: #ff9f43; }
-"""
+TONE_LABELS = ["Soft (reversible)", "Clip"]
+APPLY_LABELS = ["Delta", "Replace"]
 
 
 # --------------------------------------------------------------------- workers
@@ -119,28 +51,26 @@ class Worker(QThread):
     def run(self):
         try:
             self.done.emit(self.fn(*self.args, self.log.emit, self.progress.emit, self.cancel))
-        except (EngineError, RuntimeError, ValueError, OSError) as e:
+        except (EngineError, updater.UpdateError, RuntimeError, ValueError, OSError) as e:
             self.failed.emit(str(e))
         except Exception:  # noqa: BLE001
             self.failed.emit(traceback.format_exc())
 
 
-def dspin(lo, hi, val, step=0.05, dec=2) -> QDoubleSpinBox:
-    s = QDoubleSpinBox()
-    s.setRange(lo, hi)
-    s.setSingleStep(step)
-    s.setDecimals(dec)
-    s.setValue(val)
-    s.setKeyboardTracking(False)
-    return s
+def hline() -> QFrame:
+    f = QFrame()
+    f.setFixedSize(1, 20)
+    f.setStyleSheet(f"background: {C['line']};")
+    return f
 
 
 # ------------------------------------------------------------------ main window
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle(f"{APP_NAME} {__version__} — DLSS 5 for EXR")
-        self.resize(1500, 900)
+        self.setWindowTitle(APP_NAME)
+        self.setWindowIcon(theme.app_icon())
+        self.resize(1560, 920)
         self.setAcceptDrops(True)
 
         self.files: list[Path] = []
@@ -148,311 +78,322 @@ class MainWindow(QMainWindow):
         self.frame_key = None
         self.nr_cache: dict = {}
         self.worker: Worker | None = None
+        self.upd_worker: Worker | None = None
+        self.offer: updater.Offer | None = None
+        self.last_dir = ""
+        self.check_updates_on_start = True
 
         self._build_ui()
         self._load_settings()
         self._wire()
         self._update_engine_status()
+        self._update_status_texts()
+        if self.check_updates_on_start:
+            QTimer.singleShot(2500, lambda: self.check_updates(silent=True))
 
-    # ---------------------------------------------------------------- UI
+    # ================================================================== UI
     def _build_ui(self):
-        # left: sequence
-        left = QWidget()
-        lv = QVBoxLayout(left)
-        lv.setContentsMargins(6, 6, 6, 6)
-        row = QHBoxLayout()
-        self.btn_folder = QPushButton("Open folder")
-        self.btn_files = QPushButton("EXRs…")
-        self.btn_clear = QToolButton(text="✕")
-        row.addWidget(self.btn_folder)
-        row.addWidget(self.btn_files)
-        row.addWidget(self.btn_clear)
-        lv.addLayout(row)
-        self.list = QListWidget()
-        lv.addWidget(self.list, 1)
-        form = QFormLayout()
-        self.cb_layer = QComboBox()
-        form.addRow("Beauty layer", self.cb_layer)
-        lv.addLayout(form)
-        self.lbl_info = QLabel("—")
-        self.lbl_info.setObjectName("hint")
-        self.lbl_info.setWordWrap(True)
-        lv.addWidget(self.lbl_info)
+        # ---------------------------------------------------------- app bar
+        bar = QFrame()
+        bar.setObjectName("appbar")
+        bh = QHBoxLayout(bar)
+        bh.setContentsMargins(10, 6, 10, 6)
+        bh.setSpacing(6)
+        self.b_folder = ib(theme.icon("folder"), "Open folder with EXRs  (Ctrl+O)")
+        self.b_files = ib(theme.icon("files"), "Open EXR files")
+        self.cb_layer = Combo()
+        self.cb_layer.setMinimumWidth(110)
+        self.cb_space = Combo()
+        self.cb_space.addItems(list(INPUT_SPACES))
+        self.sp_exp = Num(-10, 10, 0.0, 0.1, 1, width=70, suffix=" EV")
+        self.sp_exp.setObjectName("")
+        self.sp_exp.setToolTip("Exposure before DLSS 5 — drag left/right, double-click to type")
+        bh.addWidget(self.b_folder)
+        bh.addWidget(self.b_files)
+        bh.addWidget(hline())
+        bh.addWidget(DD("Layer:", self.cb_layer))
+        bh.addWidget(DD("Input:", self.cb_space))
+        bh.addWidget(DD("Exposure:", self.sp_exp))
+        bh.addStretch(1)
+        self.lbl_title = QLabel("")
+        self.lbl_title.setObjectName("title")
+        bh.addWidget(self.lbl_title)
+        bh.addStretch(1)
+        self.b_gear = ib(theme.icon("gear"), "Settings")
+        self.b_panel = ib(theme.icon("panel"), "Show/hide the side panel  (Tab)", checkable=True)
+        self.b_panel.setChecked(True)
+        self.b_full = ib(theme.icon("fullscreen"), "Fullscreen  (F11)")
+        bh.addWidget(self.b_gear)
+        bh.addWidget(self.b_panel)
+        bh.addWidget(self.b_full)
+        self.gear_menu = QMenu(self)
+        self.b_gear.clicked.connect(self._show_gear_menu)
 
-        # center: viewer
-        center = QWidget()
-        cv = QVBoxLayout(center)
-        cv.setContentsMargins(0, 6, 0, 6)
+        # ----------------------------------------------------------- viewer
         self.viewer = ABViewer()
-        cv.addWidget(self.viewer, 1)
-        frow = QHBoxLayout()
-        self.slider = QSlider(Qt.Orientation.Horizontal)
-        self.slider.setEnabled(False)
-        self.lbl_frame = QLabel("0 / 0")
-        self.lbl_frame.setMinimumWidth(90)
-        self.lbl_px = QLabel("")
-        self.lbl_px.setObjectName("hint")
-        frow.addWidget(self.slider, 1)
-        frow.addWidget(self.lbl_frame)
-        frow.addWidget(self.lbl_px)
-        cv.addLayout(frow)
-        prow = QHBoxLayout()
-        self.btn_preview = QPushButton("Preview frame  (P)")
-        self.chk_auto = QCheckBox("Auto preview")
-        self.lbl_stale = QLabel("")
-        self.lbl_stale.setObjectName("stale")
-        prow.addWidget(self.btn_preview)
-        prow.addWidget(self.chk_auto)
-        prow.addWidget(self.lbl_stale, 1)
-        prow.addWidget(QLabel("Mix"))
+
+        # ------------------------------------------------------- side panel
+        inner = QWidget()
+        inner.setObjectName("sideInner")
+        sv = QVBoxLayout(inner)
+        sv.setContentsMargins(8, 8, 8, 8)
+        sv.setSpacing(6)
+
+        s = self.sec_seq = Section("Sequence")
+        self.kv_folder = s.kv("Folder")
+        self.kv_frames = s.kv("Frames")
+        self.kv_res = s.kv("Resolution")
+        self.kv_layers = s.kv("Layers")
+        self.kv_px = s.kv("Pixel")
+        sv.addWidget(s)
+
+        s = self.sec_color = Section("Color")
+        self.seg_tone = Seg(TONE_LABELS)
+        self.seg_tone.setToolTip("Soft: highlights come back to the EXR exactly.  Clip: hard clip at 1.0")
+        self.sp_knee = Num(0.30, 0.95, 0.75, 0.01, 2)
+        s.row("Highlights", self.seg_tone)
+        s.row("Knee", self.sp_knee)
+        s.note("DLSS 5 works on a display image. Set the exposure so the viewer looks right.")
+        sv.addWidget(s)
+
+        s = self.sec_nr = Section("DLSS 5")
+        self.seg_style = Seg(STYLES)
+        self.seg_preset = Seg(["0", "1", "2", "3"])
+        self.sp_int = Num(0, 2, 1.0)
+        self.sp_struct = Num(0, 2, 1.0)
+        self.sp_tone = Num(0, 2, 1.0)
+        self.sp_detail = Num(0, 2, 1.0)
+        self.sp_color = Num(0, 1, 1.0)
+        self.chk_skin = QCheckBox("Model default")
+        self.chk_skin.setChecked(True)
+        self.sp_skin = Num(0, 2, 1.0)
+        self.sp_skin.setEnabled(False)
+        self.seg_passes = Seg(["1", "2", "3", "4"])
+        self.p_mask = pill("Auto mask", tip="Semantic masking of the scene")
+        self.p_ui = pill("UI correction")
+        self.p_auto = pill("Auto preview", tip="Re-run the preview when a setting changes")
+        s.row("Style", self.seg_style)
+        s.row("Preset", self.seg_preset)
+        s.row("Intensity", self.sp_int)
+        s.row("Local structure", self.sp_struct)
+        s.row("Local tone", self.sp_tone)
+        s.row("Detail", self.sp_detail)
+        s.row("Color", self.sp_color)
+        s.row("Skin", self.chk_skin, self.sp_skin)
+        s.row("Passes", self.seg_passes)
+        s.flow(self.p_mask, self.p_ui, self.p_auto)
+        sv.addWidget(s)
+
+        s = self.sec_apply = Section("Apply")
+        self.seg_apply = Seg(APPLY_LABELS)
+        self.seg_apply.setToolTip("Delta: only adds what DLSS 5 changed (keeps highlights and out-of-gamut values).\n"
+                                  "Replace: uses the DLSS 5 image as is.")
         self.sl_mix = QSlider(Qt.Orientation.Horizontal)
         self.sl_mix.setRange(0, 100)
         self.sl_mix.setValue(100)
-        self.sl_mix.setFixedWidth(180)
-        self.lbl_mix = QLabel("100%")
-        self.lbl_mix.setMinimumWidth(36)
-        prow.addWidget(self.sl_mix)
-        prow.addWidget(self.lbl_mix)
-        cv.addLayout(prow)
+        self.sp_mix = INum(0, 100, 100, width=58)
+        self.sp_mix.setSuffix("%")
+        s.row("Mode", self.seg_apply)
+        h = s.row("Mix", self.sl_mix, self.sp_mix, stretch_label=False)
+        h.setStretch(1, 1)
+        sv.addWidget(s)
 
-        # right: settings
-        right_inner = QWidget()
-        rv = QVBoxLayout(right_inner)
-        rv.setContentsMargins(6, 0, 6, 6)
-
-        g = QGroupBox("Color (EXR → display)")
-        f = QFormLayout(g)
-        self.cb_space = QComboBox()
-        self.cb_space.addItems(list(INPUT_SPACES))
-        self.sp_exp = dspin(-8, 8, 0.0, 0.25)
-        self.cb_tone = QComboBox()
-        self.cb_tone.addItems(TONE_MODES)
-        self.sp_knee = dspin(0.3, 0.95, 0.75, 0.05)
-        f.addRow("Input space", self.cb_space)
-        f.addRow("Exposure (stops)", self.sp_exp)
-        f.addRow("Highlights", self.cb_tone)
-        f.addRow("Knee", self.sp_knee)
-        rv.addWidget(g)
-
-        g = QGroupBox("DLSS 5 Neural Rendering")
-        f = QFormLayout(g)
-        self.cb_style = QComboBox()
-        self.cb_style.addItems(STYLES)
-        self.sp_preset = QSpinBox()
-        self.sp_preset.setRange(0, 3)
-        self.sp_int = dspin(0, 2, 1.0)
-        self.sp_struct = dspin(0, 2, 1.0)
-        self.sp_tone = dspin(0, 2, 1.0)
-        self.sp_detail = dspin(0, 2, 1.0)
-        self.sp_color = dspin(0, 1, 1.0)
-        skin_row = QHBoxLayout()
-        self.chk_skin = QCheckBox("model")
-        self.chk_skin.setChecked(True)
-        self.sp_skin = dspin(0, 2, 1.0)
-        self.sp_skin.setEnabled(False)
-        skin_row.addWidget(self.sp_skin, 1)
-        skin_row.addWidget(self.chk_skin)
-        self.chk_mask = QCheckBox("Auto mask (semantic)")
-        self.chk_ui = QCheckBox("UI correction")
-        self.sp_passes = QSpinBox()
-        self.sp_passes.setRange(1, 4)
-        f.addRow("Style", self.cb_style)
-        f.addRow("Preset", self.sp_preset)
-        f.addRow("Intensity", self.sp_int)
-        f.addRow("Local structure", self.sp_struct)
-        f.addRow("Local tone", self.sp_tone)
-        f.addRow("Detail", self.sp_detail)
-        f.addRow("Color", self.sp_color)
-        f.addRow("Skin", skin_row)
-        f.addRow("", self.chk_mask)
-        f.addRow("", self.chk_ui)
-        f.addRow("Passes", self.sp_passes)
-        rv.addWidget(g)
-
-        g = QGroupBox("Apply")
-        f = QFormLayout(g)
-        self.cb_apply = QComboBox()
-        self.cb_apply.addItems(pipeline.APPLY_MODES)
-        f.addRow("Mode", self.cb_apply)
-        rv.addWidget(g)
-
-        g = QGroupBox("Output")
-        f = QFormLayout(g)
-        orow = QHBoxLayout()
+        s = self.sec_out = Section("Output")
         self.ed_out = QLineEdit()
-        self.btn_out = QToolButton(text="…")
-        orow.addWidget(self.ed_out, 1)
-        orow.addWidget(self.btn_out)
+        self.ed_out.setPlaceholderText("next to the source")
+        self.b_out = QPushButton("…")
+        self.b_out.setObjectName("sm")
         self.ed_suffix = QLineEdit("_nr")
-        self.chk_keep = QCheckBox("Keep other layers/AOVs")
-        self.chk_keep.setChecked(True)
-        self.chk_orig = QCheckBox("Add 'orig' layer")
-        self.chk_half = QCheckBox("Half float (16 bit)")
-        self.chk_half.setChecked(True)
-        self.cb_comp = QComboBox()
+        self.ed_suffix.setFixedWidth(90)
+        self.p_keep = pill("Keep AOVs", True, "Copy the other layers (Z, crypto, …) to the output")
+        self.p_orig = pill("Add 'orig' layer")
+        self.p_half = pill("Half float", True)
+        self.cb_comp = Combo()
         self.cb_comp.addItems(exr_io.COMPRESSIONS)
-        rrow = QHBoxLayout()
-        self.sp_from = QSpinBox()
-        self.sp_to = QSpinBox()
-        rrow.addWidget(self.sp_from)
-        rrow.addWidget(QLabel("to"))
-        rrow.addWidget(self.sp_to)
-        self.chk_perframe = QCheckBox("One call per frame (slower)")
-        f.addRow("Folder", orow)
-        f.addRow("Suffix", self.ed_suffix)
-        f.addRow("", self.chk_keep)
-        f.addRow("", self.chk_orig)
-        f.addRow("", self.chk_half)
-        f.addRow("Compression", self.cb_comp)
-        f.addRow("Range (index)", rrow)
-        f.addRow("", self.chk_perframe)
-        rv.addWidget(g)
+        self.sp_from = INum(0, 0, 0)
+        self.sp_to = INum(0, 0, 0)
+        to = QLabel("to")
+        to.setObjectName("rowLabel")
+        self.p_perframe = pill("One call per frame", tip="Slower. Use it if your video2dlssnr can't process folders")
+        h = s.row("Folder", self.ed_out, self.b_out, stretch_label=False)
+        h.setStretch(1, 1)
+        s.row("Suffix", self.ed_suffix)
+        s.row("Compression", self.cb_comp)
+        s.row("Range", self.sp_from, to, self.sp_to)
+        s.flow(self.p_keep, self.p_orig, self.p_half)
+        s.flow(self.p_perframe)
+        sv.addWidget(s)
 
-        g = QGroupBox("Engine")
-        f = QFormLayout(g)
-        erow = QHBoxLayout()
+        s = self.sec_engine = Section("Engine")
         self.ed_exe = QLineEdit()
-        self.ed_exe.setPlaceholderText("video2dlssnr.exe")
-        self.btn_exe = QToolButton(text="…")
-        erow.addWidget(self.ed_exe, 1)
-        erow.addWidget(self.btn_exe)
-        self.chk_spoof = QCheckBox("Arch spoof (RTX 20/30/40 → 50)")
-        self.chk_spoof.setChecked(True)
+        self.ed_exe.setPlaceholderText("engine\\video2dlssnr.exe")
+        self.b_exe = QPushButton("…")
+        self.b_exe.setObjectName("sm")
+        self.p_spoof = pill("Arch spoof", True, "Report RTX 20/30/40 as RTX 50 to the model")
         self.ed_extra = QLineEdit()
         self.ed_extra.setPlaceholderText("extra arguments")
-        self.btn_probe = QPushButton("Test engine")
-        self.lbl_engine = QLabel("")
-        self.lbl_engine.setWordWrap(True)
-        self.lbl_engine.setObjectName("hint")
-        f.addRow("Executable", erow)
-        f.addRow("", self.chk_spoof)
-        f.addRow("Extra", self.ed_extra)
-        f.addRow("", self.btn_probe)
-        f.addRow(self.lbl_engine)
-        rv.addWidget(g)
-        self.btn_reset = QPushButton("Reset all settings to defaults")
-        self.btn_reset.setObjectName("reset")
-        rv.addWidget(self.btn_reset)
-        rv.addStretch(1)
+        self.b_probe = QPushButton("Test engine")
+        self.b_probe.setObjectName("sm")
+        h = s.row("Executable", self.ed_exe, self.b_exe, stretch_label=False)
+        h.setStretch(1, 1)
+        h = s.row("Extra", self.ed_extra, stretch_label=False)
+        h.setStretch(1, 1)
+        s.flow(self.p_spoof, self.b_probe)
+        self.lbl_engine = s.note("")
+        sv.addWidget(s)
 
-        scroll = QScrollArea()
-        scroll.setWidget(right_inner)
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setMinimumWidth(right_inner.sizeHint().width() + 24)
-
-        split = QSplitter()
-        split.addWidget(left)
-        split.addWidget(center)
-        split.addWidget(scroll)
-        split.setSizes([260, 900, 340])
-        split.setStretchFactor(1, 1)
-
-        # bottom
-        bottom = QWidget()
-        bv = QVBoxLayout(bottom)
-        bv.setContentsMargins(6, 0, 6, 6)
-        brow = QHBoxLayout()
-        self.btn_run = QPushButton("Process sequence")
-        self.btn_run.setObjectName("primary")
-        self.btn_cancel = QPushButton("Cancel")
-        self.btn_cancel.setEnabled(False)
-        self.bar = QProgressBar()
-        self.bar.setRange(0, 1000)
-        self.lbl_status = QLabel("")
-        self.lbl_status.setObjectName("hint")
-        self.btn_log = QToolButton(text="Log ▾")
-        self.btn_log.setCheckable(True)
-        brow.addWidget(self.btn_run)
-        brow.addWidget(self.btn_cancel)
-        brow.addWidget(self.bar, 1)
-        brow.addWidget(self.lbl_status)
-        brow.addWidget(self.btn_log)
-        bv.addLayout(brow)
+        s = self.sec_log = Section("Log", closed=True)
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(5000)
-        self.log.setFixedHeight(150)
-        self.log.setVisible(False)
-        bv.addWidget(self.log)
+        self.log.setMinimumHeight(170)
+        s.lay.addWidget(self.log)
+        sv.addWidget(s)
+        sv.addStretch(1)
+
+        self.side = QScrollArea()
+        self.side.setObjectName("side")
+        self.side.setWidget(inner)
+        self.side.setWidgetResizable(True)
+        self.side.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.side.setMinimumWidth(320)
+
+        self.split = QSplitter()
+        self.split.setHandleWidth(1)
+        self.split.addWidget(self.viewer)
+        self.split.addWidget(self.side)
+        self.split.setStretchFactor(0, 1)
+        self.split.setSizes([1200, 340])
+
+        # -------------------------------------------------------- status bar
+        sb = QFrame()
+        sb.setObjectName("statusbar")
+        hh = QHBoxLayout(sb)
+        hh.setContentsMargins(12, 5, 10, 5)
+        hh.setSpacing(8)
+        self.lbl_info = QLabel("")
+        self.lbl_info.setObjectName("info")
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedWidth(160)
+        self.bar.hide()
+        self.lbl_status = QLabel("")
+        self.lbl_status.setObjectName("status")
+        self.b_prev = ib(theme.icon("prev"), "Previous frame  (←)")
+        self.b_next = ib(theme.icon("next"), "Next frame  (→)")
+        for b in (self.b_prev, self.b_next):
+            b.setFixedSize(28, 28)
+        self.lbl_nav = QLabel("0 / 0")
+        self.lbl_nav.setObjectName("nav")
+        self.lbl_nav.setMinimumWidth(64)
+        self.lbl_nav.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.setFixedWidth(240)
+        self.slider.setEnabled(False)
+        self.b_preview = QPushButton("Preview  P")
+        self.b_preview.setToolTip("Run DLSS 5 on the current frame")
+        self.b_run = QPushButton("Process sequence")
+        self.b_run.setObjectName("primary")
+        self.b_cancel = QPushButton("Cancel")
+        self.b_cancel.setObjectName("danger")
+        self.b_cancel.hide()
+        hh.addWidget(self.lbl_info)
+        hh.addWidget(self.bar)
+        hh.addWidget(self.lbl_status, 1)
+        hh.addWidget(self.b_prev)
+        hh.addWidget(self.lbl_nav)
+        hh.addWidget(self.b_next)
+        hh.addWidget(self.slider)
+        hh.addSpacing(6)
+        hh.addWidget(self.b_preview)
+        hh.addWidget(self.b_run)
+        hh.addWidget(self.b_cancel)
 
         root = QWidget()
+        root.setObjectName("root")
         v = QVBoxLayout(root)
         v.setContentsMargins(0, 0, 0, 0)
-        v.addWidget(split, 1)
-        v.addWidget(bottom)
+        v.setSpacing(0)
+        v.addWidget(bar)
+        v.addWidget(self.split, 1)
+        v.addWidget(sb)
         self.setCentralWidget(root)
 
-        act = QAction(self)
-        act.setShortcut(QKeySequence("P"))
-        act.triggered.connect(self.run_preview)
-        self.addAction(act)
-        for key, d in (("Left", -1), ("Right", 1)):
+        for key, fn in (("P", self.run_preview), ("Left", lambda: self.step(-1)),
+                        ("Right", lambda: self.step(1)), ("Ctrl+O", self.open_folder),
+                        ("Tab", lambda: self.b_panel.toggle()), ("F11", self.toggle_full)):
             a = QAction(self)
             a.setShortcut(QKeySequence(key))
-            a.triggered.connect(lambda _=False, d=d: self.slider.setValue(self.slider.value() + d))
+            a.triggered.connect(fn)
             self.addAction(a)
 
         self.color_timer = QTimer(self, singleShot=True, interval=250)
         self.auto_timer = QTimer(self, singleShot=True, interval=700)
 
     def _wire(self):
-        self.btn_folder.clicked.connect(self.open_folder)
-        self.btn_files.clicked.connect(self.open_files)
-        self.btn_clear.clicked.connect(lambda: self.set_files([]))
-        self.list.currentRowChanged.connect(lambda r: r >= 0 and self.slider.setValue(r))
+        self.b_folder.clicked.connect(self.open_folder)
+        self.b_files.clicked.connect(self.open_files)
+        self.b_panel.toggled.connect(self.side.setVisible)
+        self.b_full.clicked.connect(self.toggle_full)
+        self.b_prev.clicked.connect(lambda: self.step(-1))
+        self.b_next.clicked.connect(lambda: self.step(1))
         self.slider.valueChanged.connect(self.on_frame)
         self.cb_layer.currentIndexChanged.connect(lambda _: self.color_timer.start())
-        for w in (self.cb_space, self.cb_tone):
-            w.currentIndexChanged.connect(lambda _: self.color_timer.start())
+        self.cb_space.currentIndexChanged.connect(lambda _: self.color_timer.start())
+        self.seg_tone.changed.connect(lambda _: self.color_timer.start())
         for w in (self.sp_exp, self.sp_knee):
             w.valueChanged.connect(lambda _: self.color_timer.start())
         self.color_timer.timeout.connect(self.reload_frame)
-        nr_widgets_d = (self.sp_int, self.sp_struct, self.sp_tone, self.sp_detail, self.sp_color,
-                        self.sp_skin)
-        for w in nr_widgets_d:
+        for w in (self.sp_int, self.sp_struct, self.sp_tone, self.sp_detail, self.sp_color, self.sp_skin):
             w.valueChanged.connect(self.on_nr_changed)
-        for w in (self.sp_preset, self.sp_passes):
-            w.valueChanged.connect(self.on_nr_changed)
-        self.cb_style.currentIndexChanged.connect(self.on_nr_changed)
-        for w in (self.chk_mask, self.chk_ui, self.chk_spoof):
+        for w in (self.seg_style, self.seg_preset, self.seg_passes):
+            w.changed.connect(self.on_nr_changed)
+        for w in (self.p_mask, self.p_ui, self.p_spoof):
             w.toggled.connect(self.on_nr_changed)
         self.ed_extra.editingFinished.connect(self.on_nr_changed)
         self.chk_skin.toggled.connect(lambda c: (self.sp_skin.setEnabled(not c), self.on_nr_changed()))
-        self.sl_mix.valueChanged.connect(self.on_mix)
-        self.cb_apply.currentIndexChanged.connect(lambda _: self.refresh_b())
-        self.btn_preview.clicked.connect(self.run_preview)
+        self.sl_mix.valueChanged.connect(self.sp_mix.setValue)
+        self.sp_mix.valueChanged.connect(self.sl_mix.setValue)
+        self.sl_mix.valueChanged.connect(lambda _: (self.refresh_b(), self._update_status_texts()))
+        self.seg_apply.changed.connect(lambda _: (self.refresh_b(), self._update_status_texts()))
+        self.b_preview.clicked.connect(self.run_preview)
         self.auto_timer.timeout.connect(self.run_preview)
-        self.btn_out.clicked.connect(self.pick_out)
-        self.btn_exe.clicked.connect(self.pick_exe)
+        self.b_out.clicked.connect(self.pick_out)
+        self.b_exe.clicked.connect(self.pick_exe)
         self.ed_exe.editingFinished.connect(self._update_engine_status)
-        self.btn_probe.clicked.connect(self.probe)
-        self.btn_reset.clicked.connect(self.reset_defaults)
-        self.btn_run.clicked.connect(self.run_batch)
-        self.btn_cancel.clicked.connect(self.cancel)
-        self.btn_log.toggled.connect(self.log.setVisible)
-        self.viewer.pixelInfo.connect(self.lbl_px.setText)
+        self.b_probe.clicked.connect(self.probe)
+        self.b_run.clicked.connect(self.run_batch)
+        self.b_cancel.clicked.connect(self.cancel)
+        self.viewer.pixelInfo.connect(self.kv_px.setText)
 
-    # ----------------------------------------------------------- settings
+    def showEvent(self, e):
+        super().showEvent(e)
+        theme.dark_titlebar(self)
+
+    def toggle_full(self):
+        self.showNormal() if self.isFullScreen() else self.showFullScreen()
+
+    # ============================================================ settings
     def vt(self) -> ViewTransform:
         return ViewTransform(self.cb_space.currentText(), self.sp_exp.value(),
-                             self.cb_tone.currentText(), self.sp_knee.value())
+                             TONE_MODES[self.seg_tone.index()], self.sp_knee.value())
 
     def nr(self) -> NRParams:
-        return NRParams(preset=self.sp_preset.value(), style=self.cb_style.currentIndex(),
+        return NRParams(preset=self.seg_preset.index(), style=self.seg_style.index(),
                         intensity=self.sp_int.value(), local_structure=self.sp_struct.value(),
                         local_tone=self.sp_tone.value(),
                         skin=-1.0 if self.chk_skin.isChecked() else self.sp_skin.value(),
                         detail=self.sp_detail.value(), color=self.sp_color.value(),
-                        auto_mask=self.chk_mask.isChecked(), ui_correction=self.chk_ui.isChecked(),
-                        arch_spoof=self.chk_spoof.isChecked(), passes=self.sp_passes.value(),
+                        auto_mask=self.p_mask.isChecked(), ui_correction=self.p_ui.isChecked(),
+                        arch_spoof=self.p_spoof.isChecked(), passes=self.seg_passes.index() + 1,
                         extra_args=self.ed_extra.text())
 
     def outs(self) -> pipeline.OutputSettings:
         return pipeline.OutputSettings(
-            apply_mode=self.cb_apply.currentText(), mix=self.sl_mix.value() / 100.0,
-            keep_other_layers=self.chk_keep.isChecked(), add_orig_layer=self.chk_orig.isChecked(),
-            half=self.chk_half.isChecked(), compression=self.cb_comp.currentText(),
+            apply_mode=pipeline.APPLY_MODES[self.seg_apply.index()], mix=self.sl_mix.value() / 100.0,
+            keep_other_layers=self.p_keep.isChecked(), add_orig_layer=self.p_orig.isChecked(),
+            half=self.p_half.isChecked(), compression=self.cb_comp.currentText(),
             suffix=self.ed_suffix.text().strip())
 
     def engine(self) -> Video2DlssnrEngine:
@@ -465,9 +406,13 @@ class MainWindow(QMainWindow):
         return ""
 
     @staticmethod
-    def _set_combo(cb: QComboBox, value, default: str):
+    def _set_combo(cb, value, default: str):
         i = cb.findText(str(value)) if value is not None else -1
         cb.setCurrentIndex(i if i >= 0 else max(0, cb.findText(default)))
+
+    @staticmethod
+    def _idx(options: list[str], value, default: int = 0) -> int:
+        return options.index(value) if value in options else default
 
     def _load_settings(self):
         s = {}
@@ -476,11 +421,62 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError):
             pass
         self._apply_settings(s)
+        self.check_updates_on_start = bool(s.get("check_updates", True))
         if "geometry" in s:
             try:
                 self.restoreGeometry(bytes.fromhex(s["geometry"]))
             except ValueError:
                 pass
+
+    def _apply_settings(self, s: dict):
+        self.ed_exe.setText(s.get("exe") or self._default_exe())
+        self._set_combo(self.cb_space, s.get("space"), "ACEScg (AP1)")
+        self.sp_exp.setValue(s.get("exposure", 0.0))
+        self.seg_tone.setIndex(self._idx(TONE_MODES, s.get("tone")))
+        self.sp_knee.setValue(s.get("knee", 0.75))
+        nr = s.get("nr", {})
+        d = NRParams(**{k: v for k, v in nr.items() if k in NRParams.__dataclass_fields__})
+        self.seg_preset.setIndex(d.preset)
+        self.seg_style.setIndex(d.style)
+        self.sp_int.setValue(d.intensity)
+        self.sp_struct.setValue(d.local_structure)
+        self.sp_tone.setValue(d.local_tone)
+        self.sp_detail.setValue(d.detail)
+        self.sp_color.setValue(d.color)
+        self.chk_skin.setChecked(d.skin <= -1.0)
+        self.sp_skin.setValue(d.skin if d.skin > -1.0 else 1.0)
+        self.p_mask.setChecked(d.auto_mask)
+        self.p_ui.setChecked(d.ui_correction)
+        self.p_spoof.setChecked(d.arch_spoof)
+        self.seg_passes.setIndex(max(0, min(3, d.passes - 1)))
+        self.ed_extra.setText(d.extra_args)
+        self.seg_apply.setIndex(self._idx(pipeline.APPLY_MODES, s.get("apply")))
+        self.sl_mix.setValue(int(s.get("mix", 100)))
+        self.ed_suffix.setText(s.get("suffix", "_nr"))
+        self.p_keep.setChecked(s.get("keep", True))
+        self.p_orig.setChecked(s.get("orig", False))
+        self.p_half.setChecked(s.get("half", True))
+        self._set_combo(self.cb_comp, s.get("compression"), "ZIP")
+        self.p_perframe.setChecked(s.get("per_frame", False))
+        self.p_auto.setChecked(s.get("auto_preview", False))
+        self.last_dir = s.get("last_dir", self.last_dir)
+
+    def _save_settings(self):
+        s = {
+            "exe": self.ed_exe.text().strip(), "space": self.cb_space.currentText(),
+            "exposure": self.sp_exp.value(), "tone": TONE_MODES[self.seg_tone.index()],
+            "knee": self.sp_knee.value(), "nr": asdict(self.nr()),
+            "apply": pipeline.APPLY_MODES[self.seg_apply.index()], "mix": self.sl_mix.value(),
+            "suffix": self.ed_suffix.text(), "keep": self.p_keep.isChecked(),
+            "orig": self.p_orig.isChecked(), "half": self.p_half.isChecked(),
+            "compression": self.cb_comp.currentText(), "per_frame": self.p_perframe.isChecked(),
+            "auto_preview": self.p_auto.isChecked(), "check_updates": self.check_updates_on_start,
+            "last_dir": self.last_dir, "geometry": bytes(self.saveGeometry()).hex(),
+        }
+        try:
+            SETTINGS_FILE.write_text(json.dumps(s, indent=2, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass
 
     def reset_defaults(self):
         r = QMessageBox.question(
@@ -490,75 +486,131 @@ class MainWindow(QMainWindow):
         if r != QMessageBox.StandardButton.Yes:
             return
         self._apply_settings({"exe": self.ed_exe.text().strip(), "last_dir": self.last_dir})
+        self.check_updates_on_start = True
         self._save_settings()
-        self.lbl_status.setText("Settings reset to defaults")
-
-    def _apply_settings(self, s: dict):
-        self.ed_exe.setText(s.get("exe") or self._default_exe())
-        self._set_combo(self.cb_space, s.get("space"), "ACEScg (AP1)")
-        self.sp_exp.setValue(s.get("exposure", 0.0))
-        self._set_combo(self.cb_tone, s.get("tone"), TONE_MODES[0])
-        self.sp_knee.setValue(s.get("knee", 0.75))
-        nr = s.get("nr", {})
-        d = NRParams(**{k: v for k, v in nr.items() if k in NRParams.__dataclass_fields__})
-        self.sp_preset.setValue(d.preset)
-        self.cb_style.setCurrentIndex(d.style)
-        self.sp_int.setValue(d.intensity)
-        self.sp_struct.setValue(d.local_structure)
-        self.sp_tone.setValue(d.local_tone)
-        self.sp_detail.setValue(d.detail)
-        self.sp_color.setValue(d.color)
-        self.chk_skin.setChecked(d.skin <= -1.0)
-        if d.skin > -1.0:
-            self.sp_skin.setValue(d.skin)
-        self.chk_mask.setChecked(d.auto_mask)
-        self.chk_ui.setChecked(d.ui_correction)
-        self.chk_spoof.setChecked(d.arch_spoof)
-        self.sp_passes.setValue(d.passes)
-        self.ed_extra.setText(d.extra_args)
-        self._set_combo(self.cb_apply, s.get("apply"), pipeline.APPLY_MODES[0])
-        self.ed_suffix.setText(s.get("suffix", "_nr"))
-        self.chk_keep.setChecked(s.get("keep", True))
-        self.chk_orig.setChecked(s.get("orig", False))
-        self.chk_half.setChecked(s.get("half", True))
-        self._set_combo(self.cb_comp, s.get("compression"), "ZIP")
-        self.chk_perframe.setChecked(s.get("per_frame", False))
-        self.chk_auto.setChecked(s.get("auto_preview", False))
-        self.sl_mix.setValue(int(s.get("mix", 100)))
-        self.last_dir = s.get("last_dir", "")
-
-    def _save_settings(self):
-        s = {
-            "exe": self.ed_exe.text().strip(), "space": self.cb_space.currentText(),
-            "exposure": self.sp_exp.value(), "tone": self.cb_tone.currentText(),
-            "knee": self.sp_knee.value(), "nr": asdict(self.nr()),
-            "apply": self.cb_apply.currentText(), "suffix": self.ed_suffix.text(),
-            "keep": self.chk_keep.isChecked(), "orig": self.chk_orig.isChecked(),
-            "half": self.chk_half.isChecked(), "compression": self.cb_comp.currentText(),
-            "per_frame": self.chk_perframe.isChecked(), "auto_preview": self.chk_auto.isChecked(),
-            "mix": self.sl_mix.value(),
-            "last_dir": self.last_dir, "geometry": bytes(self.saveGeometry()).hex(),
-        }
-        try:
-            SETTINGS_FILE.write_text(json.dumps(s, indent=2, ensure_ascii=False), encoding="utf-8")
-        except OSError:
-            pass
+        self.set_status("Settings reset to defaults", "ok")
 
     def closeEvent(self, e):
-        if self.worker and self.worker.isRunning():
-            self.worker.cancel.set()
-            self.worker.wait(5000)
+        for w in (self.worker, self.upd_worker):
+            if w and w.isRunning():
+                w.cancel.set()
+                w.wait(5000)
         self._save_settings()
         super().closeEvent(e)
 
-    # -------------------------------------------------------------- files
+    # ========================================================== gear menu
+    def _show_gear_menu(self):
+        m = self.gear_menu
+        m.clear()
+        head = QAction(theme.app_icon(), f"{APP_NAME}  v{__version__}", m)
+        head.setEnabled(False)
+        m.addAction(head)
+        m.addSeparator()
+        if self.offer:
+            a = m.addAction(theme.icon("update", C["accent_hi"], 18), f"Install update v{self.offer.version}…")
+            a.triggered.connect(self.install_update)
+        a = m.addAction(theme.icon("update", size=18), "Check for updates")
+        a.triggered.connect(lambda: self.check_updates(silent=False))
+        a = m.addAction("Check for updates on startup")
+        a.setCheckable(True)
+        a.setChecked(self.check_updates_on_start)
+        a.toggled.connect(self._set_check_on_start)
+        a = m.addAction(theme.icon("link", size=18), "Open releases page")
+        a.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(updater.RELEASES)))
+        m.addSeparator()
+        a = m.addAction(theme.icon("reset", size=18), "Reset all settings to defaults…")
+        a.triggered.connect(self.reset_defaults)
+        a = m.addAction(theme.icon("folder", size=18), "Open app folder")
+        a.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(app_dir()))))
+        m.addSeparator()
+        a = m.addAction(theme.icon("info", size=18), "About")
+        a.triggered.connect(self.about)
+        pos = self.b_gear.mapToGlobal(self.b_gear.rect().bottomRight())
+        pos.setX(pos.x() - m.sizeHint().width())
+        pos.setY(pos.y() + 4)
+        m.exec(pos)
+
+    def _set_check_on_start(self, on: bool):
+        self.check_updates_on_start = on
+        self._save_settings()
+
+    def about(self):
+        QMessageBox.about(
+            self, APP_NAME,
+            f"<b>{APP_NAME}</b> v{__version__}<br>"
+            "DLSS 5 Neural Rendering for EXR sequences.<br><br>"
+            "Experimental, independent tool — not an NVIDIA product.<br>"
+            "Engine: video2dlssnr + nvngx_dlssnr.dll (not included).<br><br>"
+            f"<a href='{updater.RELEASES}'>github.com/javibravo-vfx/NeuralLiteFast</a>")
+
+    # ============================================================ updates
+    def check_updates(self, silent: bool):
+        if self.upd_worker and self.upd_worker.isRunning():
+            return
+
+        def fn(log, progress, cancel):
+            return updater.check()
+
+        def done(offer):
+            self.offer = offer
+            self.b_gear.setIcon(theme.icon("gear", dot=C["accent_hi"] if offer else None))
+            if offer:
+                self.b_gear.setToolTip(f"Settings — update v{offer.version} available")
+                self.set_status(f"Update v{offer.version} available — open ⚙ to install", "ok")
+                if not silent:
+                    self.install_update()
+            elif not silent:
+                QMessageBox.information(self, APP_NAME, f"You're up to date (v{__version__}).")
+
+        def failed(msg):
+            if not silent:
+                QMessageBox.warning(self, APP_NAME, msg)
+
+        w = self.upd_worker = Worker(fn)
+        w.done.connect(done)
+        w.failed.connect(failed)
+        w.start()
+
+    def install_update(self):
+        o = self.offer
+        if not o:
+            return
+        notes = (o.notes or "").strip()
+        msg = f"Neural Lite Fast v{o.version} is available (you have v{o.current}).\n\n"
+        if notes:
+            msg += notes[:800] + "\n\n"
+        if not updater.is_frozen():
+            QMessageBox.information(self, APP_NAME, msg + "Running from source: download it from the "
+                                    "releases page or pull the repo.")
+            return
+        if self.worker and self.worker.isRunning():
+            QMessageBox.information(self, APP_NAME, "Wait for the current job to finish first.")
+            return
+        msg += ("The app will download the update, close, replace its files and open again.\n"
+                "Your engine\\ folder and settings are kept.\n\nInstall now?")
+        if QMessageBox.question(self, APP_NAME, msg) != QMessageBox.StandardButton.Yes:
+            return
+
+        def fn(log, progress, cancel):
+            z = updater.download(o, lambda got, tot: progress(got / max(1, tot),
+                                                              f"Downloading update  {got >> 20} / {tot >> 20} MB"),
+                                 cancel)
+            updater.stage_and_restart(z)
+            return True
+
+        def done(_):
+            self._save_settings()
+            QApplication.quit()
+
+        self._start(Worker(fn), done)
+
+    # ============================================================== files
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls():
             e.acceptProposedAction()
 
     def dropEvent(self, e):
-        paths = [u.toLocalFile() for u in e.mimeData().urls()]
-        self.set_files(exr_io.collect_exrs(paths))
+        self.set_files(exr_io.collect_exrs([u.toLocalFile() for u in e.mimeData().urls()]))
 
     def open_folder(self):
         d = QFileDialog.getExistingDirectory(self, "Folder with EXRs", self.last_dir)
@@ -566,7 +618,7 @@ class MainWindow(QMainWindow):
             self.set_files(exr_io.collect_exrs([d]))
 
     def open_files(self):
-        fs, _ = QFileDialog.getOpenFileNames(self, "EXRs", self.last_dir, "OpenEXR (*.exr)")
+        fs, _ = QFileDialog.getOpenFileNames(self, "EXR files", self.last_dir, "OpenEXR (*.exr)")
         if fs:
             self.set_files(exr_io.collect_exrs(fs))
 
@@ -575,8 +627,6 @@ class MainWindow(QMainWindow):
         self.nr_cache.clear()
         self.frame = None
         self.frame_key = None
-        self.list.clear()
-        self.list.addItems([f.name for f in files])
         n = len(files)
         self.slider.blockSignals(True)
         self.slider.setRange(0, max(0, n - 1))
@@ -589,48 +639,60 @@ class MainWindow(QMainWindow):
         self.sp_to.setValue(max(0, n - 1))
         self.cb_layer.blockSignals(True)
         self.cb_layer.clear()
+        for kv in (self.kv_folder, self.kv_frames, self.kv_res, self.kv_layers, self.kv_px):
+            kv.setText("—")
         if not files:
             self.viewer.set_images(None, None)
-            self.lbl_info.setText("—")
-            self.lbl_frame.setText("0 / 0")
+            self.lbl_info.setText("")
+            self.lbl_title.setText("")
+            self.lbl_nav.setText("0 / 0")
             self.cb_layer.blockSignals(False)
+            self._update_status_texts()
             return
         self.last_dir = str(files[0].parent)
-        if not self.ed_out.text():
-            self.ed_out.setText(str(files[0].parent))
         try:
             img = exr_io.read_exr(files[0], header_only=True)
             for layer in exr_io.rgb_layers(img):
-                self.cb_layer.addItem(layer or "rgba (main)", layer)
+                self.cb_layer.addItem(layer or "rgba", layer)
             beauty = exr_io.guess_beauty(img)
             self.cb_layer.setCurrentIndex(max(0, self.cb_layer.findData(beauty)))
+            comp = str(img.header.get("compression", "")).split(".")[-1].replace("_COMPRESSION", "")
+            self.lbl_info.setText(f"EXR | {img.width} × {img.height} | {comp} | {n} frame{'s' * (n != 1)}")
+            self.kv_folder.setText(files[0].parent.name or str(files[0].parent))
+            self.kv_folder.setToolTip(str(files[0].parent))
+            self.kv_frames.setText(str(n))
+            self.kv_frames.setToolTip("\n".join(f.name for f in files[:40]))
+            self.kv_res.setText(f"{img.width} × {img.height}" + (f"  (+{img.extra_parts} parts ignored)"
+                                                                 if img.extra_parts else ""))
             names = [l or "rgba" for l in img.layers]
-            more = f" (+{img.extra_parts} parts ignored)" if img.extra_parts else ""
-            self.lbl_info.setText(f"{n} frame(s) · {img.width}×{img.height}{more}\n"
-                                  f"Layers: {', '.join(names)}")
+            self.kv_layers.setText(", ".join(names))
+            self.kv_layers.setToolTip("\n".join(names))
         except Exception as e:  # noqa: BLE001
-            self.lbl_info.setText(f"Error reading EXR: {e}")
+            self.set_status(f"Error reading EXR: {e}", "bad")
         self.cb_layer.blockSignals(False)
+        self._update_status_texts()
         self.on_frame(0)
 
     def layer(self) -> str | None:
         return self.cb_layer.currentData() if self.cb_layer.count() else None
 
-    # -------------------------------------------------------------- frames
+    # ============================================================= frames
+    def step(self, d: int):
+        if self.files:
+            self.slider.setValue(max(0, min(len(self.files) - 1, self.slider.value() + d)))
+
     def on_frame(self, i: int):
         if not self.files:
             return
         i = max(0, min(i, len(self.files) - 1))
-        self.lbl_frame.setText(f"{i + 1} / {len(self.files)}")
-        if self.list.currentRow() != i:
-            self.list.blockSignals(True)
-            self.list.setCurrentRow(i)
-            self.list.blockSignals(False)
+        self.lbl_nav.setText(f"{i + 1} / {len(self.files)}")
+        self.lbl_title.setText(self.files[i].name)
         self.reload_frame()
 
     def reload_frame(self):
         if not self.files:
             return
+        self._update_status_texts()
         path = self.files[self.slider.value()]
         vt = self.vt()
         key = (str(path), self.layer(), vt.key())
@@ -643,7 +705,8 @@ class MainWindow(QMainWindow):
             self.frame_key = key
         except Exception as e:  # noqa: BLE001
             self.frame = None
-            self.viewer.message = f"Error: {e}"
+            self.viewer.message = "Can't read this EXR"
+            self.viewer.sub = str(e)
             self.viewer.set_images(None, None)
             return
         finally:
@@ -660,27 +723,33 @@ class MainWindow(QMainWindow):
         nr_disp = self.nr_cache.get(self.cache_key())
         if nr_disp is None:
             self.viewer.set_b(None)
-            self.lbl_stale.setText("No preview for these settings — press P"
-                                   if self.nr_cache else "")
-            if self.chk_auto.isChecked():
+            if self.nr_cache and not (self.worker and self.worker.isRunning()):
+                self.set_status("No preview for these settings — press P")
+            if self.p_auto.isChecked():
                 self.auto_timer.start()
             return
-        self.lbl_stale.setText("")
         vt = self.vt()
-        final = pipeline.compose(self.frame, nr_disp, vt, self.outs())
-        self.viewer.set_b(vt.encode(final))
+        self.viewer.set_b(vt.encode(pipeline.compose(self.frame, nr_disp, vt, self.outs())))
 
     def on_nr_changed(self, *_):
+        self._update_status_texts()
         self.refresh_b()
 
-    def on_mix(self, v):
-        self.lbl_mix.setText(f"{v}%")
-        self.refresh_b()
+    def _update_status_texts(self):
+        self.sec_seq.setStatus(f"{len(self.files)} frames" if self.files else "empty")
+        self.sec_color.setStatus(self.cb_space.currentText().split(" (")[0])
+        self.sec_nr.setStatus(f"{self.seg_style.text()} · {self.sp_int.value():.2f}")
+        self.sec_apply.setStatus(f"{APPLY_LABELS[self.seg_apply.index()]} · {self.sl_mix.value()}%")
+        self.sec_out.setStatus(self.cb_comp.currentText() + (" · half" if self.p_half.isChecked() else ""))
 
-    # ------------------------------------------------------------- engine
+    # ============================================================= engine
     def _update_engine_status(self):
         probs = self.engine().check()
-        self.lbl_engine.setText("✔ Engine found" if not probs else "⚠ " + "\n⚠ ".join(probs))
+        self.sec_engine.setStatus("ready" if not probs else "not set")
+        self.lbl_engine.setText("✔ Engine found" if not probs else "\n".join(probs))
+        self.lbl_engine.setProperty("kind", "ok" if not probs else "bad")
+        self.lbl_engine.style().unpolish(self.lbl_engine)
+        self.lbl_engine.style().polish(self.lbl_engine)
 
     def pick_exe(self):
         f, _ = QFileDialog.getOpenFileName(self, "video2dlssnr.exe", self.ed_exe.text(),
@@ -690,22 +759,37 @@ class MainWindow(QMainWindow):
             self._update_engine_status()
 
     def pick_out(self):
-        d = QFileDialog.getExistingDirectory(self, "Output folder", self.ed_out.text())
+        d = QFileDialog.getExistingDirectory(self, "Output folder", self.ed_out.text() or self.last_dir)
         if d:
             self.ed_out.setText(d)
+
+    def set_status(self, text: str, kind: str = ""):
+        self.lbl_status.setText(text)
+        self.lbl_status.setProperty("kind", kind)
+        self.lbl_status.style().unpolish(self.lbl_status)
+        self.lbl_status.style().polish(self.lbl_status)
 
     def append_log(self, s: str):
         self.log.appendPlainText(s)
 
     def _busy(self, busy: bool):
-        for w in (self.btn_run, self.btn_preview, self.btn_probe, self.btn_folder, self.btn_files):
+        for w in (self.b_run, self.b_preview, self.b_probe, self.b_folder, self.b_files):
             w.setEnabled(not busy)
-        self.btn_cancel.setEnabled(busy)
+        self.b_run.setVisible(not busy)
+        self.b_cancel.setVisible(busy)
+        self.bar.setVisible(busy)
+        if not busy:
+            self.viewer.set_busy("")
+
+    def _on_progress(self, p: float, m: str):
+        self.bar.setValue(int(p * 1000))
+        self.set_status(m)
+        self.viewer.set_busy(m)
 
     def _start(self, worker: Worker, on_done):
         self.worker = worker
         worker.log.connect(self.append_log)
-        worker.progress.connect(lambda p, m: (self.bar.setValue(int(p * 1000)), self.lbl_status.setText(m)))
+        worker.progress.connect(self._on_progress)
         worker.done.connect(on_done)
         worker.failed.connect(self.on_failed)
         worker.finished.connect(lambda: self._busy(False))
@@ -714,10 +798,12 @@ class MainWindow(QMainWindow):
 
     def on_failed(self, msg: str):
         self.append_log("ERROR: " + msg)
-        self.lbl_status.setText("Error" if msg != "Cancelled" else "Cancelled")
-        if msg != "Cancelled":
-            self.btn_log.setChecked(True)
-            QMessageBox.warning(self, APP_NAME, msg[:1500])
+        if msg == "Cancelled":
+            self.set_status("Cancelled")
+            return
+        self.set_status("Error — see Log", "bad")
+        self.sec_log.setClosed(False)
+        QMessageBox.warning(self, APP_NAME, msg[:1500])
 
     def cancel(self):
         if self.worker:
@@ -726,6 +812,7 @@ class MainWindow(QMainWindow):
     def _engine_ok(self) -> bool:
         probs = self.engine().check()
         if probs:
+            self.sec_engine.setClosed(False)
             QMessageBox.warning(self, APP_NAME, "\n".join(probs))
             return False
         return True
@@ -734,11 +821,12 @@ class MainWindow(QMainWindow):
         if not self._engine_ok():
             return
         eng = self.engine()
-        self.btn_log.setChecked(True)
+        self.sec_log.setClosed(False)
 
         def fn(log, progress, cancel):
+            progress(0.0, "Testing engine…")
             eng.probe(log)
-        self._start(Worker(fn), lambda _: self.lbl_status.setText("Engine OK"))
+        self._start(Worker(fn), lambda _: self.set_status("Engine OK", "ok"))
 
     def run_preview(self):
         if self.frame is None or (self.worker and self.worker.isRunning()):
@@ -746,16 +834,15 @@ class MainWindow(QMainWindow):
         if not self._engine_ok():
             return
         frame, nr, eng, key = self.frame, self.nr(), self.engine(), self.cache_key()
-        self.lbl_status.setText("Preview…")
         self.bar.setRange(0, 0)
 
         def fn(log, progress, cancel):
+            progress(0.0, "DLSS 5 preview…")
             return pipeline.run_preview(frame, nr, eng, log, cancel)
 
         def done(nr_disp):
-            self.bar.setRange(0, 1000)
             self.nr_cache[key] = nr_disp
-            self.lbl_status.setText("Preview ready")
+            self.set_status("Preview ready", "ok")
             self.refresh_b()
         w = Worker(fn)
         w.finished.connect(lambda: self.bar.setRange(0, 1000))
@@ -768,7 +855,7 @@ class MainWindow(QMainWindow):
         a, b = sorted((self.sp_from.value(), self.sp_to.value()))
         files = self.files[a:b + 1]
         args = (files, self.layer(), self.vt(), self.nr(), self.outs(), out_dir, self.engine())
-        per_frame = self.chk_perframe.isChecked()
+        per_frame = self.p_perframe.isChecked()
         self._save_settings()
         self.bar.setValue(0)
 
@@ -776,7 +863,7 @@ class MainWindow(QMainWindow):
             return pipeline.run_batch(*args, log, progress, cancel, per_frame=per_frame)
 
         def done(written):
-            self.lbl_status.setText(f"Done: {len(written)} EXR")
+            self.set_status(f"Done: {len(written)} EXR → {out_dir}", "ok")
             QMessageBox.information(self, APP_NAME, f"Wrote {len(written)} EXR to:\n{out_dir}")
         self._start(Worker(fn), done)
 
@@ -788,10 +875,13 @@ def main():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("monstervfx.neurallitefast")
         except Exception:  # noqa: BLE001
             pass
-    os.environ.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
+    if updater.is_frozen():
+        updater.cleanup()
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
-    app.setStyleSheet(STYLE_SHEET.replace("@ARROWS@", _arrow_dir()))
+    app.setWindowIcon(theme.app_icon())
+    font = theme.load_fonts()
+    app.setStyleSheet(theme.stylesheet(font))
     w = MainWindow()
     w.show()
     if len(sys.argv) > 1:

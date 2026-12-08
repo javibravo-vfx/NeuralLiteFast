@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
+  <title>Neural Lite Fast</title>
+  <defs>
+    <!-- Same frame as Photo Lite Fast; the yellow sparkle breaks the top-right
+         corner with one outline of transparent gap, like the PLF pencil. -->
+    <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <rect width="100" height="100" fill="white"/>
+      <path d="M80.5 8.0 Q83.74 18.26 94.0 21.5 Q83.74 24.74 80.5 35.0 Q77.26 24.74 67.0 21.5 Q77.26 18.26 80.5 8.0 Z" fill="black" stroke="black" stroke-width="9" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <g mask="url(#cut)">
+    <path d="M3.3297 24.9597 Q3.3297 18.9597 9.3297 18.9597 H84.8109 Q90.8109 18.9597 90.8109 24.9597 V81.8109 Q90.8109 87.8109 84.8109 87.8109 H9.3297 Q3.3297 87.8109 3.3297 81.8109 Z"
+          stroke="#16C8EC" stroke-width="5.859375" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <path d="M41 28.5 Q47.12 47.88 66.5 54 Q47.12 60.12 41 79.5 Q34.88 60.12 15.5 54 Q34.88 47.88 41 28.5 Z" fill="#16C8EC" stroke="#16C8EC" stroke-width="1.6" stroke-linejoin="round"/>
+  </g>
+  <path d="M80.5 8.0 Q83.74 18.26 94.0 21.5 Q83.74 24.74 80.5 35.0 Q77.26 24.74 67.0 21.5 Q77.26 18.26 80.5 8.0 Z" fill="#F4C443" stroke="#F4C443" stroke-width="1.6" stroke-linejoin="round"/>
+</svg>
