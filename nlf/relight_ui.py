@@ -6,10 +6,10 @@ from PySide6.QtCore import Qt, Signal, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QCheckBox,
-    QFileDialog, QSplitter, QScrollArea, QPlainTextEdit, QProgressBar, QSlider,
+    QFileDialog, QMessageBox, QSplitter, QScrollArea, QPlainTextEdit, QProgressBar, QSlider,
 )
 
-from . import relight, pipeline, exr_io
+from . import relight, relight_setup, pipeline, exr_io, theme
 from .color import ViewTransform, INPUT_SPACES
 from .viewer import ABViewer
 from .widgets import Section, Combo, INum, Num
@@ -42,6 +42,9 @@ class RelightingTab(QWidget):
         toolbar.addStretch()
         toolbar.addWidget(self.title)
         toolbar.addStretch()
+        self.b_download = QPushButton("Download dependencies")
+        self.b_download.setIcon(theme.icon("update", size=16))
+        toolbar.addWidget(self.b_download)
         root.addLayout(toolbar)
         panel = QWidget()
         panel.setObjectName("sideInner")
@@ -99,11 +102,11 @@ class RelightingTab(QWidget):
         s.lay.addWidget(self.license)
         setup = QPushButton("Official setup instructions")
         setup.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(relight.UPSTREAM)))
-        self.download = QPushButton("Download weights")
+        self.download = QPushButton("Download weights only")
         self.probe = QPushButton("Test runtime")
         s.flow(setup)
         s.flow(self.download, self.probe)
-        s.note("Runtime and weights are not bundled. Install the official Linux environment first; authenticate with Hugging Face in WSL if required.")
+        s.note("Use Download dependencies to set up a dedicated runtime and fetch weights. WSL2 + Ubuntu and an NVIDIA driver are required. Custom runtimes are supported.")
         controls.addWidget(s)
         layout.addWidget(self.controls)
         s = Section("Log")
@@ -157,6 +160,7 @@ class RelightingTab(QWidget):
         self.preview.clicked.connect(lambda: self.process(True))
         self.run.clicked.connect(lambda: self.process(False))
         self.download.clicked.connect(lambda: self.runtime_job(relight.download))
+        self.b_download.clicked.connect(self.download_dependencies)
         self.probe.clicked.connect(lambda: self.runtime_job(relight.probe))
         self.cancel.clicked.connect(lambda: self.worker.cancel.set() if self.is_busy() else None)
         self.set_files([])
@@ -244,7 +248,7 @@ class RelightingTab(QWidget):
         self.worker.failed.connect(self.failed)
         self.worker.finished.connect(self.finished)
         self.controls.setEnabled(False)
-        for w in (self.b_files, self.b_folder, self.preview, self.run):
+        for w in (self.b_files, self.b_folder, self.preview, self.run, self.b_download):
             w.setEnabled(False)
         self.bar.show()
         self.cancel.show()
@@ -258,11 +262,13 @@ class RelightingTab(QWidget):
 
     def failed(self, text):
         self.log.appendPlainText("ERROR: " + text)
-        self.status.setText("Failed — see log")
+        self.status.setText("Cancelled" if text == "Cancelled" else "Failed — see log")
+        if "401" in self.log.toPlainText() or "403" in self.log.toPlainText() or "gated" in self.log.toPlainText().lower():
+            self.log.appendPlainText("Hugging Face access may be required; follow Official setup instructions and log in within your WSL environment, then click Download weights only.")
 
     def finished(self):
         self.controls.setEnabled(True)
-        for w in (self.b_files, self.b_folder):
+        for w in (self.b_files, self.b_folder, self.b_download):
             w.setEnabled(True)
         self.preview.setEnabled(bool(self.files))
         self.run.setEnabled(0 < len(self.files) <= relight.MAX_FRAMES)
@@ -270,6 +276,43 @@ class RelightingTab(QWidget):
         self.cancel.hide()
         self.viewer.set_busy("")
         self.busyChanged.emit(False)
+        pending = getattr(self, "_pending_weights", None)
+        if pending is not None:
+            self._pending_weights = None
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: self.runtime_job(relight.download))
+
+    def download_dependencies(self):
+        if self.is_busy():
+            return
+        if QMessageBox.question(self, "UniRelight — optional dependencies",
+            "UniRelight is restricted to non-commercial research and evaluation. "
+            "The setup downloads a large dedicated Linux environment and model weights (many GB). "
+            "WSL2 + Ubuntu and NVIDIA GPU access must already be configured. "
+            "Nothing is added to the portable executable. Continue?") != QMessageBox.StandardButton.Yes:
+            return
+        self.license.setChecked(True)
+        distro = self.distro.text().strip()
+        had_custom = bool(self.repo.text().strip() and self.python.text().strip())
+        if had_custom:
+            # A user-owned environment must not be modified by our installer.
+            self.runtime_job(relight.download)
+            return
+        if self.repo.text().strip() or self.python.text().strip():
+            QMessageBox.warning(self, "UniRelight", "Enter both custom runtime paths or clear both to use automatic setup.")
+            return
+        def fn(log, progress, cancel):
+            return relight_setup.setup(distro, log, progress, cancel)
+        def installed(runtime):
+            self.repo.setText(runtime.repo)
+            self.python.setText(runtime.python)
+            self.status.setText("Runtime installed · preparing weights")
+            # The runtime is retained even if authenticated weight download fails.
+            self._pending_weights = runtime
+            parent = self.window()
+            if hasattr(parent, "_save_settings"):
+                parent._save_settings()
+        self.start(fn, installed)
 
     def runtime_job(self, fn):
         try:
@@ -278,8 +321,14 @@ class RelightingTab(QWidget):
         except ValueError as e:
             self.failed(str(e))
             return
-        self.start(lambda log, progress, cancel: fn(runtime, log, progress, cancel),
-                   lambda _: self.status.setText("Completed — see log"))
+        def work(log, progress, cancel):
+            result = fn(runtime, log, progress, cancel)
+            if fn is relight.download:
+                progress(.95, "Checking runtime and downloaded weights…")
+                relight.probe(runtime, log, progress, cancel)
+                progress(1., "Runtime ready")
+            return result
+        self.start(work, lambda _: self.status.setText("Dependencies ready — runtime tested" if fn is relight.download else "Completed — see log"))
 
     def process(self, preview):
         if not self.files:

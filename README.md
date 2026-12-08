@@ -29,9 +29,8 @@ EXR (linear / ACEScg / AP0)
 1. Download the latest `NeuralLiteFast-vX.Y.Z-win64.zip` from
    [Releases](https://github.com/javibravo-vfx/NeuralLiteFast/releases) and extract it. You
    get a ready-made `NeuralLiteFast\` folder.
-2. Download **video2dlssnr** and put its `.exe` (with the files it ships with) in `engine\`.
-3. Put `nvngx_dlssnr.dll` in `engine\`. **On RTX 20/30/40 use the Ada-patched build**
-   (310.8.0). The CLI also reports the GPU as RTX 50 (*Arch spoof*, on by default).
+2. In **DLSS 5**, click **Download dependencies** to download the verified public video2dlssnr CLI and its shim to `engine\`. Existing files are preserved.
+3. If required, use **Import NVIDIA DLL** under Engine to select a compatible, legitimately obtained local `nvngx_dlssnr.dll`. NVIDIA’s proprietary model runtime is not downloaded by the app. The CLI exposes the existing *Arch spoof* option.
 4. NVIDIA driver **616.56** or newer.
 5. In the app: **Engine → Test engine**. It should report the NR feature as created.
 
@@ -100,21 +99,27 @@ does not allow commercial use. Do not use this model on client productions.
 
 ### One-time setup (Windows)
 
-Install WSL2 with Ubuntu, ensure the NVIDIA Windows driver exposes CUDA to WSL
-(check `nvidia-smi` in Ubuntu), and install Conda within WSL. Follow the upstream
-[installation instructions](https://github.com/nv-tlabs/UniRelight#installation).
-This adapter was written against upstream revision
-`27d86df8e45d3ded6a6bab074edc83410cdf50b3` (checkout that revision for reproducibility).
-The official setup includes CUDA, PyTorch, Transformer Engine, Apex and nvdiffrast.
-This is not a native Windows model installer.
+Install WSL2 with Ubuntu and ensure the NVIDIA Windows driver exposes CUDA to WSL
+(check `nvidia-smi` in Ubuntu). If needed, run `wsl --install -d Ubuntu` in an
+administrator terminal and initialize Ubuntu. Normal setup does not require administrator access.
 
-In the app, open **Relighting** and enter the Linux absolute paths to the checkout
-and its Conda Python, e.g. `/home/user/UniRelight` and
-`/home/user/miniconda3/envs/cosmos-predict1/bin/python` (replace user/path to match your setup).
-Confirm the non-commercial research restriction. Authenticate in the WSL Conda
-environment using the upstream Hugging Face instructions if needed, then use
-**Download weights** and **Test runtime**. The first download is large and separate
-from the portable app. A runtime test only checks imports, CUDA and checkpoint presence.
+Open **Relighting → Download dependencies**. Confirm the research-only restriction.
+With the runtime paths blank, the app attempts to download and install a dedicated
+Miniforge/Conda environment, the pinned UniRelight source, its Python/CUDA dependencies,
+and model weights, then checks CUDA and imports. This may take considerable time and disk
+space. Progress and errors are visible in Log; existing applications are not modified.
+Managed files live in WSL at `~/.local/share/NeuralLiteFast`.
+
+For a custom existing runtime, enter the absolute Linux path to its checkout and Python,
+then click the same button to download only weights and test that environment.
+The **Download weights only** button is also available. If access to Hugging Face is gated,
+follow the upstream [authentication instructions](https://github.com/nv-tlabs/UniRelight#download-model-weights)
+inside WSL, then retry downloading weights. No access tokens are collected by the app.
+
+The setup follows the upstream [installation instructions](https://github.com/nv-tlabs/UniRelight#installation)
+with source revision `27d86df8e45d3ded6a6bab074edc83410cdf50b3`; it is experimental.
+Only mock download/setup tests and Windows packaging have been validated; the full WSL
+installation and actual GPU inference require a real-machine test.
 
 ### Workflow
 
@@ -141,4 +146,5 @@ and validate EXR I/O only; they do not demonstrate model image quality.
 
 ```
 python tests/test_relight.py
+python tests/test_dependencies.py
 ```
