@@ -112,12 +112,16 @@ def stylesheet(font: str) -> str:
     return f"""
 * {{ font-family: '{font}', 'Segoe UI', sans-serif; font-size: 9pt; color: {c['text']}; outline: 0; }}
 QMainWindow, QWidget#root {{ background: {c['bg']}; }}
-QTabWidget::pane {{ background: {c['bg']}; border: 0; }}
-QTabBar {{ background: {c['bg']}; }}
-QTabBar::tab {{ background: #202020; color: #bdbdbd; padding: 8px 22px; border-bottom: 2px solid transparent; }}
-QTabBar::tab:selected {{ color: {c['plf_fg']}; background: #282828; border-bottom: 2px solid {c['accent_hi']}; }}
-QTabBar::tab:hover {{ background: {c['plf_hover']}; }}
-QTabBar::tab:disabled {{ color: #666666; }}
+QTabWidget::pane {{ background: {c['panel']}; border-top: 1px solid {c['line']}; top: -1px; }}
+QTabWidget::tab-bar {{ left: 12px; }}
+QTabBar {{ background: {c['appbar']}; }}
+QTabBar::tab {{ background: transparent; color: {c['muted']}; font-weight: 600;
+    min-height: 16px; padding: 6px 16px; margin-top: 6px; margin-right: 2px;
+    border: 1px solid transparent; border-bottom: 0; border-top-left-radius: 8px; border-top-right-radius: 8px; }}
+QTabBar::tab:hover {{ color: {c['fg']}; background: {c['card']}; }}
+QTabBar::tab:selected {{ color: {c['fg']}; background: {c['panel']}; border: 1px solid {c['line']};
+    border-top: 2px solid {c['accent_hi']}; border-bottom: 0; }}
+QTabBar::tab:disabled {{ color: {c['faint']}; }}
 QToolTip {{ background: #262626; color: {c['plf_fg']}; border: 1px solid {c['plf_line']}; padding: 4px 6px; }}
 
 /* ---- top / bottom bars (Photo Lite Fast) ---- */

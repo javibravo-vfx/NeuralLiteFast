@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QSplitter, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from nlf import APP_NAME, __version__, exr_io, pipeline, theme, updater
+from nlf import APP_NAME, __version__, exr_io, pipeline, theme, updater, dependencies
 from nlf.color import INPUT_SPACES, TONE_MODES, ViewTransform
 from nlf.engine import STYLES, EngineError, NRParams, Video2DlssnrEngine
 from nlf.theme import C
@@ -124,6 +124,10 @@ class MainWindow(QMainWindow):
         self.b_panel = ib(theme.icon("panel"), "Show/hide the side panel  (Tab)", checkable=True)
         self.b_panel.setChecked(True)
         self.b_full = ib(theme.icon("fullscreen"), "Fullscreen  (F11)")
+        self.b_download = QPushButton("Download dependencies")
+        self.b_download.setIcon(theme.icon("update", size=16))
+        self.b_download.setToolTip("Download the public video2dlssnr CLI into the portable engine folder")
+        bh.addWidget(self.b_download)
         bh.addWidget(self.b_gear)
         bh.addWidget(self.b_panel)
         bh.addWidget(self.b_full)
@@ -240,6 +244,9 @@ class MainWindow(QMainWindow):
         h = s.row("Extra", self.ed_extra, stretch_label=False)
         h.setStretch(1, 1)
         s.flow(self.p_spoof, self.b_probe)
+        self.b_import_dll = QPushButton("Import NVIDIA DLL")
+        self.b_import_dll.clicked.connect(self.import_runtime_dll)
+        s.flow(self.b_import_dll)
         self.lbl_engine = s.note("")
         sv.addWidget(s)
 
@@ -379,6 +386,7 @@ class MainWindow(QMainWindow):
         self.b_exe.clicked.connect(self.pick_exe)
         self.ed_exe.editingFinished.connect(self._update_engine_status)
         self.b_probe.clicked.connect(self.probe)
+        self.b_download.clicked.connect(self.download_dependencies)
         self.b_run.clicked.connect(self.run_batch)
         self.b_cancel.clicked.connect(self.cancel)
         self.viewer.pixelInfo.connect(self.kv_px.setText)
@@ -518,7 +526,10 @@ class MainWindow(QMainWindow):
         for w in (self.worker, self.upd_worker):
             if w and w.isRunning():
                 w.cancel.set()
-                w.wait(5000)
+                if not w.wait(2000):
+                    e.ignore()
+                    self.set_status("Cancelling… close again when finished")
+                    return
         self._save_settings()
         super().closeEvent(e)
 
@@ -802,7 +813,7 @@ class MainWindow(QMainWindow):
 
     def _busy(self, busy: bool):
         self.tabs.setTabEnabled(1, not busy)
-        for w in (self.b_run, self.b_preview, self.b_probe, self.b_folder, self.b_files):
+        for w in (self.b_run, self.b_preview, self.b_probe, self.b_folder, self.b_files, self.b_download, self.b_import_dll):
             w.setEnabled(not busy)
         self.b_run.setVisible(not busy)
         self.b_cancel.setVisible(busy)
@@ -845,6 +856,67 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, APP_NAME, "\n".join(probs))
             return False
         return True
+
+    def download_dependencies(self):
+        if self.worker and self.worker.isRunning():
+            return
+        # Keep custom or patched installations intact: the downloader only fills missing files.
+        old = self.ed_exe.text().strip()
+        custom = Path(old) if old else None
+        target = custom.parent if custom and custom.is_file() else app_dir() / "engine"
+        if QMessageBox.question(self, APP_NAME,
+                "Download the public video2dlssnr CLI into:\n" + str(target) +
+                "\n\nExisting files are never replaced. NVIDIA's proprietary Neural Rendering DLL is not included; "
+                "you can select a compatible, legitimately obtained copy if it is missing. Continue?") != QMessageBox.StandardButton.Yes:
+            return
+        self.sec_log.setClosed(False)
+        def fn(log, progress, cancel):
+            return dependencies.download_cli(target, log, progress, cancel)
+        def done(exe):
+            if not custom or not custom.is_file():
+                self.ed_exe.setText(str(exe))
+            self._update_engine_status()
+            self._save_settings()
+            path = Path(self.ed_exe.text())
+            dll = path.parent / "nvngx_dlssnr.dll"
+            if dll.is_file():
+                self.set_status("Dependency files found — Test engine to validate", "ok")
+            else:
+                self.set_status("CLI ready · NVIDIA runtime missing", "bad")
+                QMessageBox.information(self, APP_NAME,
+                    "The public CLI has been installed. Use Import NVIDIA DLL in Engine to select your compatible local runtime.")
+        self._start(Worker(fn), done)
+
+    def import_runtime_dll(self):
+        from shutil import copyfileobj
+        exe = Path(self.ed_exe.text().strip())
+        if not exe.is_file():
+            QMessageBox.warning(self, APP_NAME, "Download or select the engine first.")
+            return
+        file, _ = QFileDialog.getOpenFileName(self, "Select your NVIDIA Neural Rendering DLL", str(exe.parent),
+                                              "NVIDIA Neural Rendering (nvngx_dlssnr.dll)")
+        if not file:
+            return
+        src, dst = Path(file), exe.parent / "nvngx_dlssnr.dll"
+        if src.name.lower() != dst.name.lower():
+            QMessageBox.warning(self, APP_NAME, "Select nvngx_dlssnr.dll.")
+            return
+        if dst.exists():
+            QMessageBox.information(self, APP_NAME, "The runtime already exists; existing DLLs are not replaced.")
+            return
+        try:
+            with dst.open("xb") as target:
+                try:
+                    with src.open("rb") as source:
+                        copyfileobj(source, target)
+                except BaseException:
+                    target.close()
+                    dst.unlink(missing_ok=True)
+                    raise
+            self._update_engine_status()
+            self.set_status("Runtime imported — Test engine to validate", "ok")
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, str(e))
 
     def probe(self):
         if not self._engine_ok():
