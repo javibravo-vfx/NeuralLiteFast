@@ -18,3 +18,31 @@ jobs:
       - run: python tests/test_dependencies.py
       - run: python tests/test_layout.py
       - run: python tests/test_update_swap.py
+  smoke:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller
+      - run: pyinstaller --noconfirm --clean --windowed --name NeuralLiteFast --icon assets/NeuralLiteFast.ico --add-data "assets;assets" app.py
+      - name: Exe starts and stays open
+        shell: pwsh
+        run: |
+          function Try-Start($label, $envs) {
+            $psi = New-Object System.Diagnostics.ProcessStartInfo "$PWD\dist\NeuralLiteFast\NeuralLiteFast.exe"
+            $psi.UseShellExecute = $false
+            foreach ($k in $envs.Keys) { $psi.EnvironmentVariables[$k] = $envs[$k] }
+            $p = [System.Diagnostics.Process]::Start($psi)
+            Start-Sleep 10
+            $alive = -not $p.HasExited
+            if ($alive) { $p.Kill() } else { "exit code $($p.ExitCode)" }
+            "$label -> alive after 10 s: $alive"
+            return $alive
+          }
+          $clean = Try-Start "clean env" @{}
+          $inherited = Try-Start "inherited PyInstaller env" @{ "_PYI_APPLICATION_HOME_DIR" = "$PWD\dist\gone\_internal"; "_PYI_ARCHIVE_FILE" = "$PWD\dist\gone\NeuralLiteFast.exe"; "_PYI_PARENT_PROCESS_LEVEL" = "1" }
+          $reset = Try-Start "inherited + PYINSTALLER_RESET_ENVIRONMENT" @{ "_PYI_APPLICATION_HOME_DIR" = "$PWD\dist\gone\_internal"; "_PYI_PARENT_PROCESS_LEVEL" = "1"; "PYINSTALLER_RESET_ENVIRONMENT" = "1" }
+          Get-ChildItem dist\NeuralLiteFast\*.log -ErrorAction SilentlyContinue | Get-Content
+          if (-not $clean) { throw "the exe does not stay open" }
