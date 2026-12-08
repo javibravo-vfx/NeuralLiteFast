@@ -14,7 +14,7 @@ from PySide6.QtGui import QAction, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
     QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSlider,
-    QSplitter, QVBoxLayout, QWidget,
+    QSplitter, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from nlf import APP_NAME, __version__, exr_io, pipeline, theme, updater
@@ -22,6 +22,7 @@ from nlf.color import INPUT_SPACES, TONE_MODES, ViewTransform
 from nlf.engine import STYLES, EngineError, NRParams, Video2DlssnrEngine
 from nlf.theme import C
 from nlf.viewer import ABViewer
+from nlf.relight_ui import RelightingTab
 from nlf.widgets import DD, INum, Num, Combo, Section, Seg, ib, pill
 
 
@@ -318,8 +319,16 @@ class MainWindow(QMainWindow):
         v.addWidget(bar)
         v.addWidget(self.split, 1)
         v.addWidget(sb)
-        self.setCentralWidget(root)
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.tabs.addTab(root, "DLSS 5")
+        self.relight_tab = RelightingTab(Worker)
+        self.tabs.addTab(self.relight_tab, "Relighting")
+        self.tabs.currentChanged.connect(self._tab_changed)
+        self.relight_tab.busyChanged.connect(lambda busy: self.tabs.setTabEnabled(0, not busy))
+        self.setCentralWidget(self.tabs)
 
+        self.dlss_actions = []
         for key, fn in (("P", self.run_preview), ("Left", lambda: self.step(-1)),
                         ("Right", lambda: self.step(1)), ("Ctrl+O", self.open_folder),
                         ("Tab", lambda: self.b_panel.toggle()), ("F11", self.toggle_full)):
@@ -327,9 +336,16 @@ class MainWindow(QMainWindow):
             a.setShortcut(QKeySequence(key))
             a.triggered.connect(fn)
             self.addAction(a)
+            self.dlss_actions.append(a)
 
         self.color_timer = QTimer(self, singleShot=True, interval=250)
         self.auto_timer = QTimer(self, singleShot=True, interval=700)
+
+    def _tab_changed(self, index):
+        for action in self.dlss_actions:
+            action.setEnabled(index == 0)
+        if index != 0:
+            self.auto_timer.stop()
 
     def _wire(self):
         self.b_folder.clicked.connect(self.open_folder)
@@ -421,6 +437,7 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError):
             pass
         self._apply_settings(s)
+        self.relight_tab.load_settings(s.get("relighting", {}))
         self.check_updates_on_start = bool(s.get("check_updates", True))
         if "geometry" in s:
             try:
@@ -471,6 +488,7 @@ class MainWindow(QMainWindow):
             "orig": self.p_orig.isChecked(), "half": self.p_half.isChecked(),
             "compression": self.cb_comp.currentText(), "per_frame": self.p_perframe.isChecked(),
             "auto_preview": self.p_auto.isChecked(), "check_updates": self.check_updates_on_start,
+            "relighting": self.relight_tab.settings(),
             "last_dir": self.last_dir, "geometry": bytes(self.saveGeometry()).hex(),
         }
         try:
@@ -491,6 +509,12 @@ class MainWindow(QMainWindow):
         self.set_status("Settings reset to defaults", "ok")
 
     def closeEvent(self, e):
+        if self.relight_tab.is_busy():
+            self.relight_tab.worker.cancel.set()
+            if not self.relight_tab.worker.wait(2000):
+                e.ignore()
+                self.relight_tab.status.setText("Cancelling… close again when finished")
+                return
         for w in (self.worker, self.upd_worker):
             if w and w.isRunning():
                 w.cancel.set()
@@ -583,7 +607,7 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, APP_NAME, msg + "Running from source: download it from the "
                                     "releases page or pull the repo.")
             return
-        if self.worker and self.worker.isRunning():
+        if self.relight_tab.is_busy() or (self.worker and self.worker.isRunning()):
             QMessageBox.information(self, APP_NAME, "Wait for the current job to finish first.")
             return
         msg += ("The app will download the update, close, replace its files and open again.\n"
@@ -610,7 +634,11 @@ class MainWindow(QMainWindow):
             e.acceptProposedAction()
 
     def dropEvent(self, e):
-        self.set_files(exr_io.collect_exrs([u.toLocalFile() for u in e.mimeData().urls()]))
+        files = exr_io.collect_exrs([u.toLocalFile() for u in e.mimeData().urls()])
+        if self.tabs.currentIndex() == 1:
+            self.relight_tab.set_files(files)
+        elif not (self.worker and self.worker.isRunning()):
+            self.set_files(files)
 
     def open_folder(self):
         d = QFileDialog.getExistingDirectory(self, "Folder with EXRs", self.last_dir)
@@ -773,6 +801,7 @@ class MainWindow(QMainWindow):
         self.log.appendPlainText(s)
 
     def _busy(self, busy: bool):
+        self.tabs.setTabEnabled(1, not busy)
         for w in (self.b_run, self.b_preview, self.b_probe, self.b_folder, self.b_files):
             w.setEnabled(not busy)
         self.b_run.setVisible(not busy)
@@ -829,7 +858,7 @@ class MainWindow(QMainWindow):
         self._start(Worker(fn), lambda _: self.set_status("Engine OK", "ok"))
 
     def run_preview(self):
-        if self.frame is None or (self.worker and self.worker.isRunning()):
+        if self.tabs.currentIndex() != 0 or self.relight_tab.is_busy() or self.frame is None or (self.worker and self.worker.isRunning()):
             return
         if not self._engine_ok():
             return

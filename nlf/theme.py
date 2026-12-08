@@ -112,6 +112,12 @@ def stylesheet(font: str) -> str:
     return f"""
 * {{ font-family: '{font}', 'Segoe UI', sans-serif; font-size: 9pt; color: {c['text']}; outline: 0; }}
 QMainWindow, QWidget#root {{ background: {c['bg']}; }}
+QTabWidget::pane {{ background: {c['bg']}; border: 0; }}
+QTabBar {{ background: {c['bg']}; }}
+QTabBar::tab {{ background: #202020; color: #bdbdbd; padding: 8px 22px; border-bottom: 2px solid transparent; }}
+QTabBar::tab:selected {{ color: {c['plf_fg']}; background: #282828; border-bottom: 2px solid {c['accent_hi']}; }}
+QTabBar::tab:hover {{ background: {c['plf_hover']}; }}
+QTabBar::tab:disabled {{ color: #666666; }}
 QToolTip {{ background: #262626; color: {c['plf_fg']}; border: 1px solid {c['plf_line']}; padding: 4px 6px; }}
 
 /* ---- top / bottom bars (Photo Lite Fast) ---- */
