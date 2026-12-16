@@ -63,3 +63,11 @@ Updates never touch `engine\` or `settings.json`. Installs from v0.3 or older ar
 [User guide & shortcuts](docs/USER-GUIDE.md) · [Release notes](https://github.com/javibravo-vfx/NeuralLiteFast/releases) · [Build from source](docs/BUILD.md)
 
 Created by **Javi Bravo**.
+
+---
+
+<p align="center">If this gave your renders a boost and you'd like to support the project, buy me a coffee! ☕</p>
+
+<p align="center">
+  <a href="https://ko-fi.com/R6R51FQ52H"><img src="assets/kofi-support.svg" width="212" alt="Support me on Ko-fi"></a>
+</p>
